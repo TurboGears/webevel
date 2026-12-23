@@ -1,0 +1,9 @@
+[project]
+name = "webevel"
+version = "0.0.0"
+description = "Protocol-independent Request/Response abstraction (WSGI + ASGI), WebOb-named API"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--ignore=tests/reference"
