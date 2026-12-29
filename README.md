@@ -1,37 +1,38 @@
 # webevel
 
-`webevel` is a Request/Response abstraction library that is **independent of the
-transport protocol**. Today it abstracts over **WSGI** and **ASGI**; the design leaves
-room for other protocols later (WebSocket-native, HTTP/3, in-process test calls...).
+One HTTP request and response API for WSGI and ASGI, with WebOb-style properties and a separate WebSocket interface. The primary migration target is TurboGears 2 and its applications.
 
-## Goal
+**Status: specification and acceptance tests.** The package is still a stub. The examples below show the intended API, not working code. Target: Python 3.10+ and zero runtime dependencies.
 
-A framework built on `webevel` works with `Request` and `Response` objects and **never
-has to care whether the server spoke WSGI or ASGI**:
+## Reading a request
 
+Construction reads metadata, not the incoming body. A framework can inspect headers and reject a request before reading an upload. Acquire form parameters at the application boundary:
+
+```python
+# WSGI
+request = Request.from_wsgi(environ)
+request.read_params()
 ```
-WSGI server ──► TGWSGIApp.__call__(environ, start_response) ──► Request.from_wsgi(environ) ─┐
-                                                                                           ├─► your code sees only webevel.Request / webevel.Response
-ASGI server ──► TGASGIApp.__call__(scope, receive, send) ──────► Request.from_asgi(scope, receive, send)
+
+```python
+# ASGI
+request = Request.from_asgi(scope, receive, send)
+await request.read_params()
 ```
 
-- `Request` / `Response` objects are **constructed from the raw protocol entities**
-  (WSGI `environ`/`start_response`, or ASGI `scope`/`receive`/`send`), but those raw
-  entities are **hidden** from the framework using the library. Whether `environ` or
-  `scope` will ever be exposed is a decision for later — for now they stay internal.
-- One canonical internal model (status int + reason, ordered header pairs, `bytes` body);
-  each protocol projects its raw entities into that model at construction time and
-  projects the response back out at emission time.
-- The public API naming follows **WebOb** wherever possible, so existing TurboGears
-  code that touches `tg.request` / `tg.response` keeps working (see `DESIGN.md`).
-- Target: support **100% of both protocols** and all use cases, WebSocket included
-  (WebSocket is ASGI-only; on WSGI servers it is simply unavailable).
+The same application code then works with either request:
 
-## Layout
+```python
+def search(request):
+    tags = request.params.getall('tag')
+    return Response(json_body={'tags': tags})
+```
 
-- `README.md` — this file
-- `DESIGN.md` — design decisions and conventions
-- `TG_ATTRMAP.md` — WebOb ↔ Starlette public API mapping used to derive the public surface
-- `webevel/` — the package (stub until implemented)
-- `tests/` — pytest acceptance suite; every test runs on both WSGI (sync) and ASGI
-  (async) APIs; `tests/reference/` keeps the original WebOb/Starlette public-API tests
+`read_params()` leaves JSON and binary uploads unread. For a complete JSON document, call `request.body_io.fill()` on WSGI or `await request.body_io.fill()` on ASGI, then read `request.json_body`. For large uploads, consume the incoming stream instead.
+
+## Documentation
+
+- [Requirements](REQUIREMENTS.md) — the public contract and intentional differences from WebOb and Starlette.
+- [Design](DESIGN.md) — why protocol adapters, body storage and framework policy are separate.
+- [TurboGears migration](TURBOGEARS_CHANGES.md) — downstream changes and the integration acceptance gate.
+- [Testing](tests/README.md) — running the suite, reusing upstream cases and tracking divergences.

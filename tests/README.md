@@ -1,8 +1,17 @@
 # webevel acceptance tests
 
-This suite is the **acceptance test** for the webevel implementation. It ports the
-public-API surface of WebOb (`Pylons/webob`) and Starlette (`encode/starlette`) into a
-single WebOb-named API that must work identically over WSGI (sync) and ASGI (async).
+The [requirements](../REQUIREMENTS.md) define expected behavior. The library is still a stub and several existing tests describe an older API. A failing test is not permission to change the contract.
+
+## Upstream black-box tests
+
+Reuse as many applicable WebOb 1.8.11 and Starlette test cases as possible. Select individual tests, not entire files. Keep the upstream test name and source path traceable.
+
+- Use only public APIs and observable results, including WSGI output and ASGI messages. Exclude cases that depend on private state, internal call order or monkeypatching, including through fixtures.
+- Preserve inputs and expected behavior. Adapt setup and calls to webevel's public API. Run the same assertions against the reference library and webevel where the contracts match.
+- For an intentional difference, cite the stable requirement ID, link to the approved behavior and assert webevel's behavior directly. For example, [WEBEVEL-REDIRECT-001](../REQUIREMENTS.md#webevel-redirect-001) requires `/login` to remain relative on the wire. Do not normalize the difference away in a helper.
+- Cover webevel-specific behavior separately. Reference libraries are test-only dependencies.
+
+The [TG integration gate](../TURBOGEARS_CHANGES.md#acceptance-gate) runs separately and restricts what compatibility middleware may change.
 
 ## How to run
 
@@ -10,33 +19,11 @@ single WebOb-named API that must work identically over WSGI (sync) and ASGI (asy
 python -m pytest tests            # from the webevel/ project root
 ```
 
-## Structure
+`test_*.py` contains executable tests. `conftest.py` supplies the `proto` fixture and in-process WSGI/ASGI helpers. `reference/` holds upstream source files, ignored by pytest. A reference file is not executable webevel coverage.
 
-- `conftest.py` — the dual-protocol harness. `make_request(proto, ...)` builds a
-  `webevel.Request` through a WSGI environ (`proto="wsgi"`, sync
-  `Request.from_wsgi`) or an ASGI scope (`proto="asgi"`, `await Request.from_asgi`).
-  `emit_response(ctx, resp)` sends a `webevel.Response` back through the same
-  protocol (`resp(environ, start_response)` sync / `await resp.asgi(...)` async)
-  and normalizes the result to `{"status_code", "headers", "body"}`.
-- `test_*.py` — every test takes the `proto` fixture, so **each test runs on both
-  the sync and the async API** (requirement 3).
-- `reference/` — the original WebOb and Starlette test files whose coverage relies
-  exclusively on public Request/Response APIs, kept verbatim for traceability
-  (ignored by pytest; they import webob/starlette, not webevel).
+## Applying the contract to the suite
 
-## Requirements covered
-
-1. Feature parity with WebOb + Starlette public APIs (see `../TG_ATTRMAP.md`).
-2. TurboGears-friendly syntax: WebOb naming, so `tg.request` / `tg.response` code
-   does not need to migrate (DESIGN.md D2).
-3. Sync (WSGI) and async (ASGI) variants of every request/response test.
-4. `test_dual_emission.py::test_wsgi_and_asgi_emission_are_equivalent` asserts the
-   same logical response emits identically on both protocols.
-
-## Deliberately deferred (per "defer features over complexity")
-
-- WebSocket support (ASGI-only) — will get its own class later.
-- `accept*` header parsing, multipart forms, conditional responses, file responses,
-  static files — add when TG needs them.
-- Exposing raw `environ`/`scope` — hidden by design (D1); `test_protocol_hidden.py`
-  enforces it.
+- Run shared HTTP cases through both adapters. Test transport-specific behavior separately. Do not require WSGI to recover combined headers or ASGI to send reason phrases ([WSGI-HTTP-001](../REQUIREMENTS.md#wsgi-http-001), [ASGI-HTTP-001](../REQUIREMENTS.md#asgi-http-001)).
+- Construct either request without reading the body. Exercise explicit [body acquisition](../REQUIREMENTS.md#webevel-body-001) and [parameter acquisition](../REQUIREMENTS.md#webevel-param-001) in the cases that need them, not unconditionally in the harness. Test pre-acquisition errors too.
+- Drive each ASGI lifecycle on one event loop. Check message order, incremental delivery, failed sends and cancellation. For WSGI, exercise early iterator closure. Joining chunks is insufficient to demonstrate streaming or cleanup.
+- Keep WebOb expectations for [duplicate parameters](../REQUIREMENTS.md#webob-param-001) and [host ports](../REQUIREMENTS.md#webob-req-001). Exercise WebSocket handshakes only on capable transports. Leave TG dispatch and controller binding to the integration suite.

@@ -1,52 +1,50 @@
-# webevel — design decisions
+# Design
 
-## D1. Protocol independence is the core goal
+[Requirements](REQUIREMENTS.md) defines observable behavior. This document explains the choices behind it. The [TG migration checklist](TURBOGEARS_CHANGES.md) covers changes outside webevel.
 
-`Request` and `Response` are built from raw WSGI (`environ`, `start_response`) or
-ASGI (`scope`, `receive`, `send`) entities, but the consuming framework must not need
-to know which protocol is in play. Raw `environ` / `scope` are **hidden** from the
-public API. If a future need arises to expose them, that will be an explicit,
-additive decision — not a default.
+## Compatibility boundary
 
-## D2. WebOb naming wins
+The goal is to migrate TurboGears 2 with minimal disruption to ordinary applications, not to reproduce every WebOb or Starlette feature. WebOb 1.8.11 is the default behavioral reference. Starlette informs asynchronous behavior, not a second API vocabulary.
 
-Whenever a choice has to be made between WebOb and Starlette naming for a method or
-attribute, **prefer the WebOb name** for backward compatibility with the existing
-TurboGears `Request` / `Response` objects (`tg/request_local.py` subclasses WebOb's).
-Starlette names are used only where WebOb has no counterpart and the concept is
-ASGI-native (e.g. `is_disconnected`, `receive`/`send` channels, WebSocket).
+Ask two questions about a feature:
 
-## D3. One canonical internal model
+1. Would it still make sense in an HTTP library if neither WSGI nor ASGI existed?
+2. Do TurboGears or ordinary applications rely on it?
 
-Both protocols project into a single internal representation at construction:
+For example, consuming a path segment makes sense for any mounted application. Invoking a raw WSGI callable belongs in an adapter. TG can retain a live `environ` on its WSGI subclass without making an ASGI application emulate WSGI.
 
-- status: `int` code + reason phrase
-- headers: ordered list of `(str, str)` pairs (duplicate `Set-Cookie` preserved;
-  converted to/from `bytes` pairs at the ASGI edge)
-- body: `bytes`
+## One HTTP model, two boundaries
 
-Everything else (url, params, cookies, method...) is derived from that model.
+```text
+WSGI environ ─────────┐                     ┌─ WSGI status, headers, byte iterator
+                      ├─ Request → Response ┤
+ASGI scope + events ──┘                     └─ ASGI start and body messages
+```
 
-## D4. The request body is the one sync/async asymmetry
+Adapters translate the transport, not application policy. Keep request metadata (including the mount prefix, original path information when available, peer and server addresses), ordered header pairs, request-local state and body source distinct. A response has a numeric status and reason, headers and a body source. A source may be live, buffered or already materialized.
 
-WSGI gives a synchronous `wsgi.input`; ASGI streams the body via async `http.request`
-messages. `webevel.Request` buffers the body at construction on the ASGI path, so
-the framework always sees a sync `body` property; an async `stream()` is additionally
-exposed for streaming use cases.
+Headers are not a plain dictionary: two `Set-Cookie` fields must survive emission. Nor can an adapter reconstruct every original field after a WSGI server has combined values. Compare what each transport can actually express.
 
-## D5. Dual emission
+## Acquisition is separate from access
 
-`Response` emits on both protocols: sync `__call__(environ, start_response)` for WSGI
-and `async asgi(scope, receive, send)` for ASGI (the standard ASGI app shape is a
-single `async def __call__(scope, receive, send)` — TG will expose two thin app
-wrappers, `TGWSGIApp` and `TGASGIApp`, around the shared core).
+A synchronous Python property cannot suspend a running event loop to fetch the next incoming chunk. Buffering every request at construction would prevent early rejection and true streaming. Instead, the caller chooses when to acquire data. Both transports expose ordinary synchronous properties afterwards.
 
-## D6. Exceptions are responses
+For example, a TG dispatcher needs form values, not every request body. It calls `read_params()` before dispatch. A JSON controller can still choose whether to acquire the body, and a binary upload remains available for incremental reads. TG owns the policy for merging JSON into controller arguments.
 
-HTTP exceptions (webob.exc-style) subclass `Response`, so `raise` and `return` both
-work on both protocols.
+`BodyIO` owns the lifecycle, not the interpretation of HTTP data. Peeking retains a prefix for replay. Filling makes the complete content reusable. Reading a live stream directly consumes it. Returning a complete `bytes` value is distinct from making the source replayable: `.body` can allocate the entire payload even when the buffer is on disk.
 
-## D7. Public surface
+## Bounded storage and ownership
 
-Derived in `TG_ATTRMAP.md`: WebOb members kept when TG needs them or Starlette has a
-counterpart; WebSocket gets its own ASGI-only class.
+Use the standard library's `SpooledTemporaryFile`: start in memory and spill to disk past a threshold. The threshold is not a request size limit. ASGI awaits network input and offloads the write that crosses the threshold and subsequent disk operations during acquisition. Await each write before requesting more data. No dependency, dedicated thread pool or special application execution context is needed.
+
+Cancellation of an await does not necessarily stop a running file operation. Finish outstanding storage operations before closing or reusing the underlying file. Synchronous access to already buffered, disk-backed data can still block.
+
+Multipart uploads share one backing store. Each `UploadedFile` exposes a bounded view with its own cursor. Reading one file cannot expose a boundary, a neighboring part or alter another cursor. Dropping the request body releases its reference, not the upload views. Request cleanup owns the shared store and temporary paths; the application owns destinations it explicitly requested.
+
+## Streaming and connection lifetime
+
+A WSGI server pulls chunks from an iterator. An ASGI application pushes chunks to the server. The party driving iteration must ensure cleanup. Do not silently run an application's synchronous generator in a thread pool. Offloading internal disk writes is not permission to move application code between threads.
+
+Server-Sent Events are ordinary streaming HTTP. Without a disconnect watcher, an idle producer waiting indefinitely cannot discover a failed send. Applications that need timely detection must arrange periodic writes or bounded waits; the server must report the failure.
+
+A WebSocket handshake has useful request metadata but no ordinary HTTP body to dispatch. Keep the request for authorization and routing. Put acceptance, rejection, messages and closure on `request.websocket`. After acceptance there is no HTTP response to render. TG decides which controllers opt in and how their lifetime affects transactions and cleanup.
