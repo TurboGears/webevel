@@ -11,6 +11,8 @@ from webevel import Request, Response
 from webevel.exc import HTTPBadRequest
 ```
 
+**Implementation handoff:** [GitHub issue #1](https://github.com/TurboGears/webevel/issues/1) lists the work in order and defines the completion criteria. Start with the first open sub-issue whose blockers are closed. Follow the [requirements](REQUIREMENTS.md) rather than the older tests or package stubs.
+
 ## Reading a request
 
 Construction reads metadata, not the incoming body. A framework can inspect headers and reject a request before reading an upload. Acquire form parameters at the application boundary:
