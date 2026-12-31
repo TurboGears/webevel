@@ -29,6 +29,8 @@ Headers are not a plain dictionary: two `Set-Cookie` fields must survive emissio
 
 A synchronous Python property cannot suspend a running event loop to fetch the next incoming chunk. Buffering every request at construction would prevent early rejection and true streaming. Instead, the caller chooses when to acquire data. Both transports expose ordinary synchronous properties afterwards.
 
+`body_io.fill()` acquires bytes without interpreting them. After filling, `POST`, `params` and `json_body` parse on first access. Synchronous parsing can read from disk and block the caller, including on ASGI.
+
 For example, a TG dispatcher needs form values, not every request body. It calls `read_params()` before dispatch. A JSON controller can still choose whether to acquire the body, and a binary upload remains available for incremental reads. TG owns the policy for merging JSON into controller arguments.
 
 `BodyIO` owns the lifecycle, not the interpretation of HTTP data. Peeking retains a prefix for replay. Filling makes the complete content reusable. Reading a live stream directly consumes it. Returning a complete `bytes` value is distinct from making the source replayable: `.body` can allocate the entire payload even when the buffer is on disk.
@@ -40,6 +42,11 @@ Use the standard library's `SpooledTemporaryFile`: start in memory and spill to 
 Cancellation of an await does not necessarily stop a running file operation. Finish outstanding storage operations before closing or reusing the underlying file. Synchronous access to already buffered, disk-backed data can still block.
 
 Multipart uploads share one backing store. Each `UploadedFile` exposes a bounded view with its own cursor. Reading one file cannot expose a boundary, a neighboring part or alter another cursor. Dropping the request body releases its reference, not the upload views. Request cleanup owns the shared store and temporary paths; the application owns destinations it explicitly requested.
+
+The request creator owns [final cleanup](REQUIREMENTS.md#webevel-upload-004). Returning a response is too early. For example, a generator may still be reading `upload.file`:
+
+- WSGI: if dispatch fails, close the request immediately. Otherwise the application returns a closeable iterable. On exhaustion, failure or server close, close the response iterable first, then `request.close()` even if the first close failed. The server may close before the first pull, so a `finally` inside an unstarted generator alone is insufficient.
+- ASGI: await emission inside the request's lifetime. On cancellation the emitter finalizes its producer, then the application's `finally` awaits `request.close()`. If acquisition was cancelled during a disk write, finish that write before releasing the file.
 
 ## Streaming and connection lifetime
 

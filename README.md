@@ -4,6 +4,13 @@ One HTTP request and response API for WSGI and ASGI, with WebOb-style properties
 
 **Status: specification and acceptance tests.** The package is still a stub. The examples below show the intended API, not working code. Target: Python 3.10+ and zero runtime dependencies.
 
+Import the main types from `webevel` and exceptions from `webevel.exc`:
+
+```python
+from webevel import Request, Response
+from webevel.exc import HTTPBadRequest
+```
+
 ## Reading a request
 
 Construction reads metadata, not the incoming body. A framework can inspect headers and reject a request before reading an upload. Acquire form parameters at the application boundary:
@@ -28,7 +35,9 @@ def search(request):
     return Response(json_body={'tags': tags})
 ```
 
-`read_params()` leaves JSON and binary uploads unread. For a complete JSON document, call `request.body_io.fill()` on WSGI or `await request.body_io.fill()` on ASGI, then read `request.json_body`. For large uploads, consume the incoming stream instead.
+`read_params()` acquires and parses forms but leaves JSON and binary uploads unread. To buffer any body, call `request.body_io.fill()` on WSGI or `await request.body_io.fill()` on ASGI. After filling, access `request.POST`, `request.params` or `request.json_body` directly. Parsing happens synchronously on first access. For large uploads, consume the incoming stream instead.
+
+The request creator also owns [cleanup](REQUIREMENTS.md#webevel-upload-004). Keep the request alive until the response finishes streaming. Call `request.close()` after WSGI iteration or early close. On ASGI, `await request.close()` in `finally` after emission. Also clean up when dispatch fails before emission.
 
 ## Documentation
 
