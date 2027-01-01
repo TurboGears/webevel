@@ -15,7 +15,7 @@ Reuse as many applicable WebOb 1.8.11 and Starlette 1.11.2 cases as possible. Se
 
 The [TG integration gate](../TURBOGEARS_CHANGES.md#acceptance-gate) runs separately and restricts what compatibility middleware may change.
 
-The 21 files under `reference/` are candidates, not a release snapshot. The inventories record the checked-in revision and the release used for comparison, not an inferred upstream origin. Verify reused cases against the pin, including fixture setup. For example, an oversized suffix range must follow [WEBEVEL-HEADER-005](../REQUIREMENTS.md#webevel-header-005), not the upstream unsatisfiable-range expectation.
+The 21 test files under `reference/` are candidates, not a release snapshot. Preserve the [WebOb MIT notice](reference/webob/LICENSE.txt) and [Starlette BSD 3-Clause notice](reference/starlette/LICENSE.md) with adapted cases. The inventories record the checked-in revision and the release used for comparison, not an inferred upstream origin. Verify reused cases against the pin, including fixture setup. For example, an oversized suffix range must follow [WEBEVEL-HEADER-005](../REQUIREMENTS.md#webevel-header-005), not the upstream unsatisfiable-range expectation.
 
 ## In-process client
 
@@ -33,12 +33,15 @@ From the project root, in a shell with `python3.10` and `venv` available:
 local_env=$(mktemp -d)
 python3.10 -m venv "$local_env"
 "$local_env/bin/python" -m pip install . pytest==8.4.2
-(cd "$local_env" && ./bin/python -c 'from importlib.util import find_spec; import webevel; assert find_spec("webob") is None and find_spec("starlette") is None; print(webevel.__file__)')
+(cd "$local_env" && ./bin/python -I -c 'from importlib.util import find_spec; import webevel; assert find_spec("webob") is None and find_spec("starlette") is None; print(webevel.__file__)')
+"$local_env/bin/python" -m pytest -q tests/test_http_harness.py
 "$local_env/bin/python" -m pytest --collect-only -q tests
 "$local_env/bin/python" -m pytest -q tests
+# Run the target side of the shared cases, without reference libraries:
+"$local_env/bin/python" -m pytest -q tests -k test_shared_
 ```
 
-The import from outside the checkout checks the installed package; the test commands run the acceptance suite from the checkout. `conftest.py` provides the `proto` fixture and in-process WSGI/ASGI helpers. Pytest ignores `tests/reference/`. At the step 06 starting revision, all 134 cases collect; the run is red because of product stubs and legacy test or harness calls. Step 08 owns the legacy suite reconciliation.
+The import from outside the checkout checks the installed package; the test commands run the acceptance suite from the checkout. `conftest.py` provides the `proto` fixture and in-process WSGI/ASGI helpers. Pytest ignores `tests/reference/`. At the step 06 starting revision, all 134 cases collect; the run is red because of product stubs and legacy test or harness calls. Step 08 reconciled those nodes; the [original ledger](coverage.md#original-node-reconciliation) retains their exact IDs and the [step 09 results](step09-results.md) record the current collection, harness and target runs.
 
 ### Upstream baselines (Python 3.12)
 
@@ -74,7 +77,17 @@ If installation or either revision check fails, stop before running the baseline
     starlette/tests/test_websockets.py::test_websocket_send_and_receive_text)
 ```
 
-These are upstream baseline checks, not webevel coverage. To rerun an upstream case eligible as written, replace the node IDs in the matching command with the source nodes from the inventory. Steps 08–12 will record exact webevel node IDs and commands as cases land. Run the eligible shared examples against both sides with the same assertions, using opt-in reference entrypoints outside default collection. Missing reference dependencies must fail a requested comparison, not skip it. Intentional differences get a direct webevel assertion and a requirement link, not a parity assertion.
+These are upstream baseline checks, not webevel coverage. To rerun an upstream case eligible as written, replace the node IDs in the matching command with the source nodes from the inventory.
+
+### Adapted shared comparisons (Python 3.12)
+
+Return to the webevel checkout and use the same pinned `refs` environment:
+
+```sh
+"$refs/env/bin/python" -m pytest -q tests --upstream -k test_shared_
+```
+
+`--upstream` switches the shared nodes to their named reference and rejects missing or mismatched WebOb and Starlette releases. Always pair it with `-k test_shared_` for the combined run: target-only assertions are not reference tests. Without `--upstream`, the shared nodes exercise webevel and do not import either reference. A `[wsgi]` or `[asgi]` parameter (including variants with a suffix) names a **target** adapter, not an additional transport supported by a reference. Intentional differences have direct webevel assertions and a requirement link, not a parity assertion. See the [step 09 provenance and node index](coverage.md#step-09-provenance) and [run results](step09-results.md).
 
 ## Applying the contract to the suite
 

@@ -1,4 +1,6 @@
 """Explicit request acquisition and synthetic requests on both transports."""
+from contextlib import asynccontextmanager
+
 import pytest
 
 from conftest import (asgi_http_scope, asgi_receive, assert_asgi_start, capture_asgi,
@@ -63,18 +65,12 @@ async def test_get_params_multi(proto):
 
 @http_test
 async def test_post_urlencoded_form(proto):
-    async with make_request(proto, method="POST", body=b"x=1&y=two",
-                            headers={"Content-Type": FORM, "Content-Length": "9"}) as (req, wire):
-        with pytest.raises(exc.BodyNotBufferedError):
-            _ = req.POST
-        if proto == "wsgi":
-            assert wire["wsgi.input"].reads == 0
-            assert req.read_params() is None
-        else:
-            assert wire[1].calls == 0
-            assert await req.read_params() is None
-        assert req.POST["x"] == "1"
-        assert req.POST["y"] == "two"
+    for fill_only in (True, False):
+        async with form_acquisition(proto, fill_only, method="POST", body=b"x=1&y=two",
+                                    headers={"Content-Type": FORM, "Content-Length": "9"},
+                                    form=[("x", "1"), ("y", "two")]) as (req, _):
+            assert req.POST["x"] == "1"
+            assert req.POST["y"] == "two"
 
 
 @http_test
@@ -93,6 +89,34 @@ async def test_params_merges_get_and_post(proto):
         assert req.POST["x"] == "p2"
         assert req.params["x"] == req.params.get("x") == "q2"
         assert req.params.getall("x") == ["q1", "q2", "p1", "p2"]
+        assert list(req.params.items()) == [
+            ("a", "1"), ("x", "q1"), ("x", "q2"), ("b", "2"), ("x", "p1"), ("x", "p2"),
+        ]
+        reads = _body_reads(proto, wire)
+
+        req.GET["x"] = ""
+        assert req.GET.getall("x") == [""]
+        assert req.params["x"] == req.params.get("x") == ""
+        assert req.params.getall("x") == ["", "p1", "p2"]
+        assert req.query_string == "a=1&x="
+        assert req.path_qs == "/?a=1&x="
+        assert req.url == "http://localhost/?a=1&x="
+
+        req.GET.add("x", "café au lait")
+        assert req.params["x"] == "café au lait"
+        assert req.params.getall("x") == ["", "café au lait", "p1", "p2"]
+        assert req.query_string == "a=1&x=&x=caf%C3%A9+au+lait"
+        assert req.path_qs == "/?a=1&x=&x=caf%C3%A9+au+lait"
+        assert req.url == "http://localhost/?a=1&x=&x=caf%C3%A9+au+lait"
+
+        del req.GET["x"]
+        assert "x" not in req.GET
+        assert req.params["x"] == req.params.get("x") == "p2"
+        assert req.params.getall("x") == ["p1", "p2"]
+        assert req.query_string == "a=1"
+        assert req.path_qs == "/?a=1"
+        assert req.url == "http://localhost/?a=1"
+        assert _body_reads(proto, wire) == reads
 
 
 @http_test
@@ -122,27 +146,19 @@ async def test_live_stream_is_single_use(proto):
 
 @http_test
 async def test_post_not_parsed_for_get_method(proto):
-    async with make_request(proto, method="GET", body=b"x=1",
-                            headers={"Content-Type": FORM, "Content-Length": "3"}) as (req, wire):
-        if proto == "wsgi":
-            assert req.read_params() is None
+    for fill_only in (True, False):
+        async with form_acquisition(proto, fill_only, method="GET", body=b"x=1",
+                                    headers={"Content-Type": FORM, "Content-Length": "3"}, form=[]) as (req, _):
             assert req.POST.getall("x") == []
-            assert wire["wsgi.input"].reads == 0
-        else:
-            assert await req.read_params() is None
-            assert req.POST.getall("x") == []
-            assert wire[1].calls == 0
 
 
 @http_test
 async def test_post_falls_back_to_urlencoded_without_content_type(proto):
-    async with make_request(proto, method="POST", body=b"x=1", headers={"Content-Length": "3"}) as (req, _):
-        assert req.content_type == ""
-        if proto == "wsgi":
-            req.read_params()
-        else:
-            await req.read_params()
-        assert req.POST.getall("x") == ["1"]
+    for fill_only in (True, False):
+        async with form_acquisition(proto, fill_only, method="POST", body=b"x=1",
+                                    headers={"Content-Length": "3"}, form=[("x", "1")]) as (req, _):
+            assert req.content_type == ""
+            assert req.POST.getall("x") == ["1"]
 
 
 @http_test
@@ -180,12 +196,28 @@ async def test_chunked_body_messages(proto):
 async def test_params_mixed_combines_get_and_post(proto):
     body = b"b=2&x=p1&x=p2"
     async with make_request(proto, method="POST", path="/", query_string="a=1&x=q1&x=q2", body=body,
-                            headers={"Content-Type": FORM, "Content-Length": str(len(body))}) as (req, _):
-        if proto == "wsgi":
-            req.read_params()
-        else:
-            await req.read_params()
-        assert req.params.mixed() == {"a": "1", "b": "2", "x": ["q1", "q2", "p1", "p2"]}
+                            headers={"Content-Type": FORM, "Content-Length": str(len(body))}) as (req, wire):
+        await _read_params(proto, req)
+        reads = _body_reads(proto, wire)
+        for params in (req.POST, req.params):
+            with pytest.raises(TypeError):
+                params["b"] = "replacement"
+            with pytest.raises(TypeError):
+                del params["b"]
+        for params, single, expected in (
+            (req.GET, "a", {"a": "1", "x": ["q1", "q2"]}),
+            (req.POST, "b", {"b": "2", "x": ["p1", "p2"]}),
+            (req.params, "b", {"a": "1", "b": "2", "x": ["q1", "q2", "p1", "p2"]}),
+        ):
+            mixed = params.mixed()
+            assert mixed == expected
+            mixed["x"].append("extra")
+            mixed[single] = "replacement"
+            params.getall("x").clear()
+            assert params[single] == expected[single]
+            assert params.getall("x") == expected["x"]
+            assert params.mixed() == expected
+        assert _body_reads(proto, wire) == reads
 
 
 @http_test
@@ -225,12 +257,146 @@ def test_blank_constructor_from_http_components():
 
 @http_test
 async def test_malformed_form_is_rejected_at_parse_not_fill(proto):
-    async with make_request(proto, method="POST", body=b"x=%FF",
-                            headers={"Content-Type": FORM, "Content-Length": "5"}) as (req, _):
+    for body, content_type in ((b"x=%FF", FORM), (b"%FF=x", FORM), (b"x=y", f"{FORM}; charset=ascii")):
+        headers = {"Content-Type": content_type, "Content-Length": str(len(body))}
+        async with make_request(proto, method="POST", query_string="name=caf%C3%A9", body=body,
+                                headers=headers) as (req, wire):
+            assert req.GET["name"] == "café"
+            assert _body_reads(proto, wire) == 0
+            await _fill(proto, req)
+            assert req.body == body
+            reads = _body_reads(proto, wire)
+            with pytest.raises(exc.HTTPBadRequest):
+                _ = req.POST
+            with pytest.raises(exc.HTTPBadRequest):
+                _ = req.params
+            assert _body_reads(proto, wire) == reads
+
+        async with make_request(proto, method="POST", body=body, headers=headers) as (req, wire):
+            assert _body_reads(proto, wire) == 0
+            with pytest.raises(exc.HTTPBadRequest):
+                await _read_params(proto, req)
+            assert _body_reads(proto, wire) > 0
+
+
+@pytest.mark.parametrize("method, content_type", [
+    pytest.param("GET", None, id="absent-GET"),
+    pytest.param("HEAD", None, id="absent-HEAD"),
+    pytest.param("PUT", None, id="absent-PUT"),
+    pytest.param("PATCH", "text/plain", id="plain-PATCH"),
+    pytest.param("HEAD", FORM, id="form-HEAD"),
+    *(pytest.param(method, media, id=f"{kind}-{method}")
+      for kind, media in (("json", "application/json"), ("binary", "application/octet-stream"))
+      for method in ("GET", "HEAD", "POST", "PATCH")),
+])
+@http_test
+async def test_form_acquisition_by_method_and_media_type(proto, method, content_type):
+    body = b'{"page":"body","x":"one"}' if content_type == "application/json" else b"x=one&x=two"
+    headers = {"Content-Length": str(len(body))}
+    if content_type is not None:
+        headers["Content-Type"] = content_type
+    for fill_only in (True, False):
+        async with form_acquisition(proto, fill_only, method=method, query_string="page=2", headers=headers,
+                                    body=body, query=[("page", "2")], form=[]) as (req, _):
+            assert req.params["page"] == "2"
+
+
+@pytest.mark.parametrize("query", ["%FF=x", "x=%FF"], ids=["name", "value"])
+@http_test
+async def test_invalid_query_encoding_raises_bad_request_without_reads(proto, query):
+    async with make_request(proto, method="POST", query_string=query, body=b"x=1",
+                            headers={"Content-Type": FORM, "Content-Length": "3"}) as (req, wire):
+        with pytest.raises(exc.HTTPBadRequest):
+            _ = list(req.GET.items())
+        assert _body_reads(proto, wire) == 0
+
+
+@pytest.mark.parametrize("body", [b"", b"[1,]", b'"\xff"'], ids=["empty", "syntax", "encoding"])
+@http_test
+async def test_invalid_http_json_raises_bad_request_after_fill(proto, body):
+    headers = {"Content-Type": "application/json", "Content-Length": str(len(body))}
+    async with make_request(proto, method="POST", body=body, headers=headers) as (req, wire):
         await _fill(proto, req)
-        assert req.body == b"x=%FF"
+        assert req.body == body
+        reads = _body_reads(proto, wire)
+        with pytest.raises(exc.HTTPBadRequest):
+            _ = req.json_body
+        assert _body_reads(proto, wire) == reads
+
+
+@http_test
+async def test_form_content_type_change_reclassifies_retained_bytes(proto):
+    body = b"x=p1&x=p2"
+    async with make_request(proto, method="POST", query_string="page=2", body=body,
+                            headers={"Content-Type": FORM, "Content-Length": str(len(body))}) as (req, wire):
+        assert req.content_type == FORM
+        await _read_params(proto, req)
+        assert req.POST.getall("x") == req.params.getall("x") == ["p1", "p2"]
+        reads = _body_reads(proto, wire)
+
+        req.headers["Content-Type"] = "text/plain"
+        assert req.content_type == "text/plain"
+        assert list(req.POST.items()) == []
+        assert list(req.params.items()) == [("page", "2")]
+
+        req.headers["Content-Type"] = f"{FORM}; charset=ascii"
+        assert req.content_type == FORM
         with pytest.raises(exc.HTTPBadRequest):
             _ = req.POST
+
+        req.headers["Content-Type"] = f"{FORM}; charset=UTF-8"
+        assert req.POST.getall("x") == req.params.getall("x") == ["p1", "p2"]
+        assert req.body == body
+        assert _body_reads(proto, wire) == reads
+
+
+@http_test
+async def test_form_content_type_change_without_retained_bytes(proto):
+    async with make_request(proto, method="POST", query_string="page=2", body=b"x=1",
+                            headers={"Content-Type": "text/plain", "Content-Length": "3"}) as (req, wire):
+        assert req.content_type == "text/plain"
+        assert list(req.POST.items()) == []
+        req.headers["Content-Type"] = FORM
+        with pytest.raises(exc.BodyNotBufferedError):
+            _ = req.POST
+        with pytest.raises(exc.BodyNotBufferedError):
+            _ = req.params["page"]
+        assert _body_reads(proto, wire) == 0
+
+        req.headers["Content-Type"] = "text/plain"
+        if proto == "wsgi":
+            assert b"".join(req.body_io.stream) == b"x=1"
+        else:
+            assert b"".join([chunk async for chunk in req.body_io.stream]) == b"x=1"
+        reads = _body_reads(proto, wire)
+        assert list(req.POST.items()) == []
+        req.headers["Content-Type"] = FORM
+        with pytest.raises(exc.BodyConsumedError):
+            _ = req.POST
+        with pytest.raises(exc.BodyConsumedError):
+            _ = req.params["page"]
+        with pytest.raises(exc.BodyConsumedError):
+            await _read_params(proto, req)
+        assert _body_reads(proto, wire) == reads
+
+
+@http_test
+async def test_form_content_length_change_preserves_transport_boundary(proto):
+    async with make_request(proto, method="POST", body_chunks=[b"a=1", b"", b"&tail=2"],
+                            headers={"Content-Type": FORM, "Content-Length": "3"}) as (req, wire):
+        assert req.content_length == 3
+        req.headers["Content-Length"] = "1"
+        assert req.content_length == 1
+        assert _body_reads(proto, wire) == 0
+        await _read_params(proto, req)
+        if proto == "wsgi":
+            assert req.body == b"a=1"
+            assert list(req.POST.items()) == [("a", "1")]
+            assert wire["wsgi.input"].read() == b"&tail=2"
+        else:
+            assert wire[1].calls == 3
+            assert req.body == b"a=1&tail=2"
+            assert list(req.POST.items()) == [("a", "1"), ("tail", "2")]
 
 
 @pytest.mark.parametrize("length, expected", [("2", b"ab"), ("5", None)], ids=["overlong", "short"])
@@ -342,11 +508,75 @@ async def test_blank_client_calls_app(proto):
         blank.close()
 
 
+@asynccontextmanager
+async def form_acquisition(proto, fill_only, *, body, headers, form, query=(), **metadata):
+    """Check one acquisition path on a fresh request and expose it for case-specific assertions."""
+    query = list(query)
+    chunks = [body[:2], body[2:]]
+    async with make_request(proto, headers=headers, body_chunks=chunks, **metadata) as (req, wire):
+        assert list(req.GET.items()) == query
+        if form:
+            with pytest.raises(exc.BodyNotBufferedError):
+                _ = req.POST
+            with pytest.raises(exc.BodyNotBufferedError):
+                _ = req.params[query[0][0] if query else form[0][0]]
+        else:
+            assert list(req.POST.items()) == []
+            assert list(req.params.items()) == query
+        assert _body_reads(proto, wire) == 0
+
+        if fill_only:
+            await _fill(proto, req)
+        else:
+            assert await _read_params(proto, req) is None
+        reads = _body_reads(proto, wire)
+        if fill_only or form:
+            if proto == "asgi":
+                assert reads == len(chunks)
+                assert req.body == body
+            elif "Content-Length" in headers:
+                assert reads > 0
+                assert req.body == body
+            else:
+                # WSGI has no input boundary for these upstream cases without a length.
+                assert reads == 0
+                assert req.body == b""
+        else:
+            assert reads == 0
+            with pytest.raises(exc.BodyNotBufferedError):
+                _ = req.body
+
+        assert list(req.POST.items()) == form
+        assert list(req.params.items()) == query + form
+        assert not hasattr(req, "args_params")
+        assert _body_reads(proto, wire) == reads
+        if not fill_only:
+            assert await _read_params(proto, req) is None
+            assert list(req.POST.items()) == form
+            assert list(req.params.items()) == query + form
+            assert _body_reads(proto, wire) == reads
+        yield req, wire
+        assert _body_reads(proto, wire) == reads
+        if not fill_only and not form and "Content-Length" in headers:
+            await _fill(proto, req)
+            assert req.body == body
+
+
 async def _fill(proto, request):
     if proto == "wsgi":
         request.body_io.fill()
     else:
         await request.body_io.fill()
+
+
+async def _read_params(proto, request):
+    if proto == "wsgi":
+        return request.read_params()
+    return await request.read_params()
+
+
+def _body_reads(proto, wire):
+    return wire["wsgi.input"].reads if proto == "wsgi" else wire[1].calls
 
 
 def _submission_metadata(request):

@@ -4,11 +4,27 @@ import inspect
 import io
 from contextlib import asynccontextmanager
 from functools import wraps
+from importlib.metadata import PackageNotFoundError, version
 from itertools import islice
 
 import pytest
 
 from webevel import Request
+
+
+def pytest_addoption(parser):
+    parser.addoption("--upstream", action="store_true", help="Run shared cases against pinned upstreams")
+
+
+def pytest_configure(config):
+    if config.getoption("--upstream"):
+        for package, expected in (("WebOb", "1.8.11"), ("Starlette", "1.11.2")):
+            try:
+                installed = version(package)
+            except PackageNotFoundError as error:
+                raise pytest.UsageError(f"--upstream requires {package}=={expected}; not installed") from error
+            if installed != expected:
+                raise pytest.UsageError(f"--upstream requires {package}=={expected}; found {installed}")
 
 
 def wsgi_environ(method="GET", path="/", query_string="", body=b"", headers=None,
@@ -23,7 +39,6 @@ def wsgi_environ(method="GET", path="/", query_string="", body=b"", headers=None
         "SERVER_NAME": server_name,
         "SERVER_PORT": str(server_port),
         "SERVER_PROTOCOL": f"HTTP/{http_version}",
-        "REMOTE_ADDR": remote_addr,
         "wsgi.version": (1, 0),
         "wsgi.url_scheme": scheme,
         "wsgi.input": _ObservedInput(body),
@@ -32,6 +47,8 @@ def wsgi_environ(method="GET", path="/", query_string="", body=b"", headers=None
         "wsgi.multiprocess": False,
         "wsgi.run_once": False,
     }
+    if remote_addr is not None:
+        env["REMOTE_ADDR"] = remote_addr
     if input_terminated:
         env["wsgi.input_terminated"] = True
     for name, value in _header_pairs(headers):
@@ -59,7 +76,7 @@ def asgi_http_scope(method="GET", path="/", query_string="", headers=None,
         "root_path": script_name,
         "headers": [(k.lower().encode("latin-1"), v.encode("latin-1"))
                     for k, v in _header_pairs(headers)],
-        "client": (remote_addr, remote_port),
+        "client": None if remote_addr is None else (remote_addr, remote_port),
         "server": (server_name, server_port),
     }
     if raw_path is not None:
@@ -152,6 +169,37 @@ async def make_request(proto, *, body=b"", body_chunks=None, raw_path=None, **me
             yield request, (scope, receive)
         finally:
             await request.close()
+
+
+@asynccontextmanager
+async def webob_request(*, body=b"", body_chunks=None, raw_path=None, **metadata):
+    """Construct the WebOb request for an opt-in comparison without reading input."""
+    from webob import Request as WebObRequest
+
+    if body_chunks is not None:
+        body = b"".join(body_chunks)
+    wire = wsgi_environ(body=body, **metadata)
+    with wire["wsgi.input"] as source:
+        try:
+            yield WebObRequest(wire), wire
+        finally:
+            # WebOb may replace wsgi.input when it buffers the body.
+            if wire["wsgi.input"] is not source:
+                wire["wsgi.input"].close()
+
+
+@asynccontextmanager
+async def starlette_request(*, body=b"", body_chunks=None, raw_path=None, **metadata):
+    """Construct the Starlette request for an opt-in comparison without receiving input."""
+    from starlette.requests import Request as StarletteRequest
+
+    scope = asgi_http_scope(raw_path=raw_path, **metadata)
+    receive = asgi_receive([body] if body_chunks is None else body_chunks)
+    request = StarletteRequest(scope, receive)
+    try:
+        yield request, (scope, receive)
+    finally:
+        await request.close()
 
 
 def construct_asgi_request(scope, receive, send):
