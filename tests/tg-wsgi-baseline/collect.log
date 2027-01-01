@@ -1,0 +1,1147 @@
+tests/test_auth_wrapper.py::test_authentication_runs_inside_tg_context
+tests/test_auth_wrapper.py::test_external_middleware_environ_and_repoze_api_reach_controller
+tests/test_auth_wrapper.py::test_form_login_logout_and_challenge
+tests/test_auth_wrapper.py::test_plugin_receives_body_and_can_replace_application
+tests/test_auth_wrapper.py::test_identifier_query_changes_reach_controller
+tests/test_auth_wrapper.py::test_plugin_wrapped_application_uses_copied_environ
+tests/test_auth_wrapper.py::test_plugin_copied_environ_during_stream_and_close
+tests/test_auth_wrapper.py::test_custom_challenger_receives_forget_headers
+tests/test_auth_wrapper.py::test_custom_metadata_provider_enriches_request_identity
+tests/test_auth_wrapper.py::test_authentication_does_not_construct_repoze_middleware
+tests/test_auth_wrapper.py::test_authentication_falls_back_to_later_identity
+tests/test_auth_wrapper.py::test_challenge_unwinds_and_closes_streamed_response[False]
+tests/test_auth_wrapper.py::test_challenge_unwinds_and_closes_streamed_response[True]
+tests/test_auth_wrapper.py::test_plugin_replacement_streams_deferred_response
+tests/test_auth_wrapper.py::test_plugin_replacement_can_replace_unsent_headers_with_exc_info
+tests/test_auth_wrapper.py::test_challenge_drains_response_that_replaces_unsent_headers
+tests/test_auth_wrapper.py::test_challenge_decider_sees_conditional_response_status[headers0-304 Not Modified-]
+tests/test_auth_wrapper.py::test_challenge_decider_sees_conditional_response_status[headers1-206 Partial Content-hel]
+tests/test_auth_wrapper.py::test_custom_challenger_streams_deferred_response
+tests/test_auth_wrapper.py::test_custom_challenger_can_replace_unsent_headers_with_exc_info
+tests/test_auth_wrapper.py::test_force_login_and_logout_persist_identity
+tests/test_auth_wrapper.py::test_disable_auth_challenger_preserves_controller_response[401]
+tests/test_auth_wrapper.py::test_disable_auth_challenger_preserves_controller_response[403]
+tests/test_auth_wrapper.py::test_remote_user_bypasses_identifiers
+tests/test_auth_wrapper.py::test_auth_metadata_enriches_authenticated_identity
+tests/test_auth_wrapper.py::test_enabled_challenger_preserves_forbidden_response
+tests/test_auth_wrapper.py::test_streaming_auth_app_replaces_headers_until_sent[None-False]
+tests/test_auth_wrapper.py::test_streaming_auth_app_replaces_headers_until_sent[None-True]
+tests/test_auth_wrapper.py::test_streaming_auth_app_replaces_headers_until_sent[-False]
+tests/test_auth_wrapper.py::test_streaming_auth_app_replaces_headers_until_sent[-True]
+tests/test_auth_wrapper.py::test_streaming_auth_app_replaces_headers_until_sent[first-False]
+tests/test_auth_wrapper.py::test_streaming_auth_app_replaces_headers_until_sent[first-True]
+tests/test_auth_wrapper_acceptance.py::test_authentication_and_identity_wrapper_order
+tests/test_auth_wrapper_acceptance.py::test_custom_decider_challenges_non_default_status
+tests/test_balanced_session.py::TestBalancedSession::test_disabled_balancing
+tests/test_balanced_session.py::TestBalancedSession::test_disabled_balancing_out_of_request
+tests/test_balanced_session.py::TestBalancedSession::test_master_on_flush
+tests/test_balanced_session.py::TestBalancedSession::test_master_out_of_request
+tests/test_balanced_session.py::TestBalancedSession::test_pick_slave
+tests/test_balanced_session.py::TestBalancedSession::test_with_context
+tests/test_balanced_session.py::TestBalancedSession::test_forced_engine
+tests/test_balanced_session.py::TestBalancedSession::test_with_explicit_context
+tests/test_caching.py::TestCachedProperty::test_cached_property
+tests/test_caching.py::TestCachedProperty::test_cached_property_on_class
+tests/test_caching.py::TestSimpleCaching::test_simple_cache
+tests/test_caching.py::TestSimpleCaching::test_expiry
+tests/test_caching.py::TestDecoratorCaching::test_simple
+tests/test_caching.py::TestEtagCaching::test_etags
+tests/test_caching.py::TestEtagCaching::test_304
+tests/test_caching.py::TestSessionTouch::test_prova
+tests/test_caching.py::TestSessionTouch::test_avoid_touch
+tests/test_caching.py::TestMultipleSessions::test_multiple_sessions_work
+tests/test_caching.py::TestCacheTouch::test_none_key
+tests/test_caching.py::TestCacheTouch::test_invalidate_on_startup
+tests/test_caching.py::TestCacheTouch::test_no_options
+tests/test_caching.py::TestCacheTouch::test_specified_cache_key
+tests/test_caching.py::TestCacheTouch::test_specified_cache_key_args
+tests/test_caching.py::TestCacheTouch::test_cache_with_args
+tests/test_caching.py::TestCacheTouch::test_different_cache_key
+tests/test_caching.py::TestCacheTouch::test_request_caching_info
+tests/test_caching.py::TestCacheTouch::test_cache_key_instance_method
+tests/test_caching.py::TestCacheTouch::test_cache_key_function
+tests/test_caching.py::TestCacheTouch::test_disable_cache
+tests/test_caching.py::TestCachingDisabled::test_none_key
+tests/test_config_milestones.py::TestMilestones::test_multiple_registration
+tests/test_config_milestones.py::TestMilestones::test_register_after_reach
+tests/test_config_milestones.py::TestMilestones::test_call_all
+tests/test_config_milestones.py::TestMilestones::test_register_func_unique
+tests/test_config_milestones.py::TestGlobalConfigurable::test_requires_configure_implementation
+tests/test_config_milestones.py::TestGlobalConfigurable::test_requires_namespace
+tests/test_config_milestones.py::TestGlobalConfigurable::test_gets_configured_on_config_ready
+tests/test_config_milestones.py::TestGlobalConfigurable::test_keeps_on_milestone_reset
+tests/test_configuration.py::TestPylonsConfigWrapper::test_create
+tests/test_configuration.py::TestPylonsConfigWrapper::test_getitem
+tests/test_configuration.py::TestPylonsConfigWrapper::test_repr
+tests/test_configuration.py::TestPylonsConfigWrapper::test_getitem_bad
+tests/test_configuration.py::TestPylonsConfigWrapper::test_setitem
+tests/test_configuration.py::TestPylonsConfigWrapper::test_delattr
+tests/test_configuration.py::TestPylonsConfigWrapper::test_delattr_bad
+tests/test_configuration.py::TestPylonsConfigWrapper::test_keys
+tests/test_configuration.py::test_coerce_config
+tests/test_configuration.py::test_coerce_options
+tests/test_configuration.py::TestConfigurator::test_repr_action
+tests/test_configuration.py::TestConfigurator::test_reqlocal_configuration_dictionary
+tests/test_configuration.py::TestConfigurator::test_blueprint_invalid_view
+tests/test_configuration.py::TestConfigurator::test_invalid_component
+tests/test_configuration.py::TestConfigurator::test_replace_component
+tests/test_configuration.py::TestConfigurator::test_component_without_id
+tests/test_configuration.py::TestConfigurator::test_retrieve_current_configurator
+tests/test_configuration.py::TestConfigurator::test_application_wrapper_replacement
+tests/test_configuration.py::TestConfigurator::test_sa_auth_requires_app_config
+tests/test_configuration.py::TestConfigurator::test_sa_auth_authmetadata_without_authenticate
+tests/test_configuration.py::TestConfigurator::test_caching_required_app_config
+tests/test_configuration.py::TestConfigurator::test_i18n_required_app_config
+tests/test_configuration.py::TestConfigurator::test_ming_required_app_config
+tests/test_configuration.py::TestConfigurator::test_session_required_app_config
+tests/test_configuration.py::TestConfigurator::test_sqlalchemy_required_app_config
+tests/test_configuration.py::TestConfigurator::test_transaction_required_app_config
+tests/test_configuration.py::TestConfigurator::test_dispatch_without_mimetypes
+tests/test_configuration.py::TestConfigurator::test_app_without_controller
+tests/test_configuration.py::TestConfigurator::test_tgapp_caches_controller_classes
+tests/test_configuration.py::TestAppConfig::test_get_value
+tests/test_configuration.py::TestAppConfig::test_missing_attribute
+tests/test_configuration.py::TestAppConfig::test_lang_can_be_changed_by_ini
+tests/test_configuration.py::TestAppConfig::test_create_minimal_app
+tests/test_configuration.py::TestAppConfig::test_create_minimal_app_with_factory
+tests/test_configuration.py::TestAppConfig::test_minimal_app_with_sqlalchemy
+tests/test_configuration.py::TestAppConfig::test_sqlalchemy_without_models
+tests/test_configuration.py::TestAppConfig::test_minimal_app_with_ming
+tests/test_configuration.py::TestAppConfig::test_ming_without_models
+tests/test_configuration.py::TestAppConfig::test_setup_jinja_without_package
+tests/test_configuration.py::TestAppConfig::test_setup_sqlalchemy
+tests/test_configuration.py::TestAppConfig::test_sqlalchemy_commit_veto
+tests/test_configuration.py::TestAppConfig::test_sqlalchemy_doom
+tests/test_configuration.py::TestAppConfig::test_sqlalchemy_retry
+tests/test_configuration.py::TestAppConfig::test_setup_sqla_persistance
+tests/test_configuration.py::TestAppConfig::test_setup_sqla_balanced
+tests/test_configuration.py::TestAppConfig::test_setup_sqla_balanced_prevent_slave_named_master
+tests/test_configuration.py::TestAppConfig::test_setup_sqla_balanced_no_slaves
+tests/test_configuration.py::TestAppConfig::test_setup_ming_persistance
+tests/test_configuration.py::TestAppConfig::test_setup_ming_persistance_closes_on_failure
+tests/test_configuration.py::TestAppConfig::test_setup_ming_persistance_with_url_alone
+tests/test_configuration.py::TestAppConfig::test_setup_sqla_and_ming_both
+tests/test_configuration.py::TestAppConfig::test_setup_ming_persistance_with_url_and_db
+tests/test_configuration.py::TestAppConfig::test_setup_ming_persistance_advanced_options
+tests/test_configuration.py::TestAppConfig::test_setup_ming_persistance_replica_set
+tests/test_configuration.py::TestAppConfig::test_setup_ming_persistance_replica_set_option
+tests/test_configuration.py::TestAppConfig::test_setup_authtkt
+tests/test_configuration.py::TestAppConfig::test_sessions_enabled
+tests/test_configuration.py::TestAppConfig::test_caching_enabled
+tests/test_configuration.py::TestAppConfig::test_controler_wrapper_setup
+tests/test_configuration.py::TestAppConfig::test_global_controller_wrapper
+tests/test_configuration.py::TestAppConfig::test_multiple_global_controller_wrapper
+tests/test_configuration.py::TestAppConfig::test_dedicated_controller_wrapper
+tests/test_configuration.py::TestAppConfig::test_dedicated_controller_wrapper_old
+tests/test_configuration.py::TestAppConfig::test_mixed_controller_wrapper
+tests/test_configuration.py::TestAppConfig::test_controler_wrapper_after_environment_setup
+tests/test_configuration.py::TestAppConfig::test_application_wrapper_setup
+tests/test_configuration.py::TestAppConfig::test_application_wrapper_ordering_after
+tests/test_configuration.py::TestAppConfig::test_wrap_app
+tests/test_configuration.py::TestAppConfig::test_unsupported_renderer
+tests/test_configuration.py::TestAppConfig::test_cookie_secret_required
+tests/test_configuration.py::TestAppConfig::test_sqla_auth_middleware_only_mine
+tests/test_configuration.py::TestAppConfig::test_sqla_auth_logging_stderr
+tests/test_configuration.py::TestAppConfig::test_sqla_auth_middleware_no_backend
+tests/test_configuration.py::TestAppConfig::test_sqla_auth_no_authenticate_meth
+tests/test_configuration.py::TestAppConfig::test_tgauthmetadata_auth_middleware
+tests/test_configuration.py::TestAppConfig::test_auth_setup_default_identifier
+tests/test_configuration.py::TestAppConfig::test_auth_setup_custom_identifier
+tests/test_configuration.py::TestAppConfig::test_auth_middleware_doesnt_touch_authenticators
+tests/test_configuration.py::TestAppConfig::test_tgauthmetadata_loginpwd
+tests/test_configuration.py::TestAppConfig::test_tgauthmetadata_nologinpwd
+tests/test_configuration.py::TestAppConfig::test_error_middleware_disabled_with_optimize
+tests/test_configuration.py::TestAppConfig::test_serve_statics
+tests/test_configuration.py::TestAppConfig::test_mount_point_with_minimal
+tests/test_configuration.py::TestAppConfig::test_application_test_vars
+tests/test_configuration.py::TestAppConfig::test_application_empty_controller
+tests/test_configuration.py::TestAppConfig::test_application_test_mode_detection
+tests/test_configuration.py::TestAppConfig::test_application_no_controller_hijacking
+tests/test_configuration.py::TestAppConfig::test_package_no_app_globals
+tests/test_configuration.py::TestAppConfig::test_custom_error_document
+tests/test_configuration.py::TestAppConfig::test_custom_error_document_with_streamed_response
+tests/test_configuration.py::TestAppConfig::test_custom_error_document_handles_malformed_query_string
+tests/test_configuration.py::TestAppConfig::test_error_document_passthrough
+tests/test_configuration.py::TestAppConfig::test_custom_old_error_document
+tests/test_configuration.py::TestAppConfig::test_custom_old_error_document_with_streamed_response
+tests/test_configuration.py::TestAppConfig::test_custom_500_document
+tests/test_configuration.py::TestAppConfig::test_custom_500_document_on_crash
+tests/test_configuration.py::TestAppConfig::test_errorpage_reraises_exceptions
+tests/test_configuration.py::TestAppConfig::test_old_custom_500_document
+tests/test_configuration.py::TestAppConfig::test_skips_custom_500_document_when_debug
+tests/test_configuration.py::TestAppConfig::test_skips_old_custom_500_document_when_debug
+tests/test_configuration.py::TestAppConfig::test_skips_custom_error_document_when_disabled
+tests/test_configuration.py::TestAppConfig::test_skips_custom_error_document_when_disabled_and_manually_registered
+tests/test_configuration.py::TestAppConfig::test_custom_500_json
+tests/test_configuration.py::TestAppConfig::test_errorware_configuration
+tests/test_configuration.py::TestAppConfig::test_render_factory_success
+tests/test_configuration.py::TestAppConfig::test_render_factory_failure
+tests/test_configuration.py::TestAppConfig::test_make_body_seekable
+tests/test_configuration.py::TestAppConfig::test_make_body_seekable_disabled
+tests/test_configuration.py::TestAppConfig::test_debug_middleware
+tests/test_configuration.py::TestAppConfig::test_make_app_with_custom_appglobals
+tests/test_configuration.py::TestAppConfig::test_make_app_with_appglobals_submodule
+tests/test_configuration.py::TestAppConfig::test_make_app_with_custom_helpers
+tests/test_configuration.py::TestAppConfig::test_make_app_with_helpers_submodule
+tests/test_configuration_util.py::TestDependenciesList::test_basic_with_classes
+tests/test_configuration_util.py::TestDependenciesList::test_basic_iter
+tests/test_configuration_util.py::TestDependenciesList::test_basic_repr
+tests/test_configuration_util.py::TestDependenciesList::test_basic_with_ids
+tests/test_configuration_util.py::TestDependenciesList::test_reversed_with_ids
+tests/test_configuration_util.py::TestDependenciesList::test_multiple_with_ids
+tests/test_configuration_util.py::TestDependenciesList::test_multiple_with_missing_step
+tests/test_configuration_util.py::TestDependenciesList::test_objects_instead_of_classes
+tests/test_configuration_util.py::TestDependenciesList::test_objects_must_have_key
+tests/test_configuration_util.py::TestDependenciesList::test_after_cannot_be_an_instance
+tests/test_configuration_util.py::TestDependenciesList::test_after_everything_else
+tests/test_configuration_util.py::TestDependenciesList::test_replacing_elements_with_key
+tests/test_configuration_util.py::TestDependenciesList::test_replacing_elements_with_classes
+tests/test_configuration_util.py::TestDependenciesList::test_replace_key_check
+tests/test_configuration_util.py::TestDependenciesList::test_construction
+tests/test_configuration_util.py::TestDependenciesList::test_add_twice
+tests/test_configuration_util.py::TestDependenciesList::test_get_by_class
+tests/test_configuration_util.py::TestDependenciesList::test_get_by_invalid_type
+tests/test_configuration_util.py::TestDependenciesList::test_get_missing
+tests/test_configuration_util.py::TestDictionaryView::test_dictionary_view
+tests/test_configuration_util.py::TestDictionaryView::test_dictionary_view_missing_attr
+tests/test_configuration_util.py::TestDictionaryView::test_dictionary_view_missing_key
+tests/test_configuration_util.py::TestDictionaryView::test_dictionary_set_attr
+tests/test_configuration_util.py::TestDictionaryView::test_dictionary_update
+tests/test_controllers.py::test_create_request
+tests/test_controllers.py::test_approots
+tests/test_controllers.py::test_lowerapproots
+tests/test_controllers.py::test_multi_values
+tests/test_controllers.py::test_unicode
+tests/test_controllers.py::test_list
+tests/test_controllers.py::test_url_positional_params
+tests/test_controllers.py::test_url_with_params_key
+tests/test_controllers.py::test_url_strip_None
+tests/test_controllers.py::test_url_qualified
+tests/test_controllers.py::test_lurl
+tests/test_controllers.py::test_lurl_as_HTTPFound_location
+tests/test_controllers.py::test_HTTPFound_without_location
+tests/test_controllers.py::test_lurl_format
+tests/test_controllers.py::test_lurl_add
+tests/test_controllers.py::test_lurl_radd
+tests/test_converters.py::TestAsBool::test_asbool_truthy
+tests/test_converters.py::TestAsBool::test_asbool_falsy
+tests/test_converters.py::TestAsBool::test_asbool_broken
+tests/test_converters.py::TestAsBool::test_nonstring
+tests/test_converters.py::TestAsInt::test_fine
+tests/test_converters.py::TestAsInt::test_nan
+tests/test_converters.py::TestAsInt::test_nonstring
+tests/test_converters.py::TestAsList::test_fine
+tests/test_converters.py::TestAsList::test_nonstring
+tests/test_converters.py::TestAsList::test_already_list
+tests/test_converters.py::TestAsList::test_None
+tests/test_converters.py::TestAsTemplate::test_fine
+tests/test_converters.py::TestAsTemplate::test_nonstring
+tests/test_converters.py::TestAsTemplate::test_aslready_template
+tests/test_converters.py::TestAsLogger::test_fine
+tests/test_converters.py::TestAsLogger::test_nonstring
+tests/test_converters.py::TestAsLogger::test_already_logger
+tests/test_errorware.py::TestErrorReporterConfig::test_enable_none
+tests/test_errorware.py::TestErrorReporterConfig::test_enable_false
+tests/test_errorware.py::TestErrorReporterConfig::test_enable_true
+tests/test_errorware.py::TestErrorReporterConfig::test_enable_email
+tests/test_errorware.py::TestErrorReporterConfig::test_enable_email_requires_options
+tests/test_errorware.py::TestErrorReporterConfig::test_enable_sentry
+tests/test_errorware.py::TestErrorReporterConfig::test_debug_mode
+tests/test_errorware.py::TestErrorReporterConfig::test_actually_reports
+tests/test_errorware.py::TestSlowReqsReporterConfig::test_disable_all
+tests/test_errorware.py::TestSlowReqsReporterConfig::test_enable_without_reporter
+tests/test_errorware.py::TestSlowReqsReporterConfig::test_enable_email
+tests/test_errorware.py::TestSlowReqsReporterConfig::test_enable_sentry
+tests/test_errorware.py::TestSlowReqsReporterConfig::test_debug_mode
+tests/test_errorware.py::TestSlowReqsReporterConfig::test_backward_compatibility
+tests/test_errorware.py::TestSlowReqsReporterConfig::test_actually_reports
+tests/test_expose_allowed_methods.py::TestExposeAllowedMethods::test_disallowed_method_returns_405
+tests/test_expose_allowed_methods.py::TestExposeAllowedMethods::test_allowed_method_succeeds
+tests/test_expose_allowed_methods.py::TestExposeAllowedMethods::test_get_request_allows_head_and_lists_header
+tests/test_expose_allowed_methods.py::TestStackedExposeAllowedMethods::test_methods_from_multiple_expose_are_merged
+tests/test_expose_allowed_methods.py::TestInheritedExposeAllowedMethods::test_inherited_methods_are_merged
+tests/test_expose_allowed_methods.py::TestCustomDispatchToUnexposedAction::test_unexposed_action_is_not_method_restricted
+tests/test_fastform.py::TestFastFormPlugin::test_login
+tests/test_fastform.py::TestFastFormPlugin::test_login_nocred
+tests/test_fastform.py::TestFastFormPlugin::test_login_counter
+tests/test_fastform.py::TestFastFormPlugin::test_login_counter_keep
+tests/test_fastform.py::TestFastFormPlugin::test_logout_handler
+tests/test_fastform.py::TestFastFormPlugin::test_logout_handler_no_came_from
+tests/test_fastform.py::TestFastFormPlugin::test_logout_handler_challenge
+tests/test_fastform.py::TestFastFormPlugin::test_challenge_redirect_to_form
+tests/test_fastform.py::TestFastFormPlugin::test_challenge_redirect_to_form_with_args
+tests/test_fastform.py::TestFastFormPlugin::test_remember_forget
+tests/test_fastform.py::TestFastFormPlugin::test_repr
+tests/test_generic_json.py::test_simple_rule
+tests/test_generic_json.py::test_custom_encoder_twice
+tests/test_generic_json.py::test_builtin_override
+tests/test_hooks.py::TestGlobalHooks::test_config_hooks
+tests/test_hooks.py::TestGlobalHooks::test_config_hooks_through_app_config
+tests/test_hooks.py::TestGlobalHooks::test_controller_hooks_with_value
+tests/test_hooks.py::TestGlobalHooks::test_config_hooks_startup_on_controller
+tests/test_hooks.py::TestGlobalHooks::test_config_hooks_shutdown_on_controller
+tests/test_hooks.py::TestGlobalHooks::test_controller_wrapper_using_register
+tests/test_hooks.py::TestGlobalHooks::test_global_controller_wrapper_after_milestone_reached
+tests/test_hooks.py::TestGlobalHooks::test_dedicated_controller_wrapper_after_milestone_reached
+tests/test_hooks.py::TestGlobalHooks::test_startup_hook
+tests/test_hooks.py::TestGlobalHooks::test_startup_hook_with_exception
+tests/test_hooks.py::TestGlobalHooks::test_shutdown_hook_callable
+tests/test_hooks.py::TestGlobalHooks::test_disconnect_hooks
+tests/test_hooks.py::TestGlobalHooks::test_disconnect_hooks_multiple_listener
+tests/test_hooks.py::TestGlobalHooks::test_disconnect_controller_hooks_multiple_listener
+tests/test_hooks.py::TestGlobalHooks::test_hooks_describe_themselves
+tests/test_i18n.py::TestSanitizeLanguage::test_sanitize_language_code
+tests/test_i18n.py::TestSanitizeLanguage::test_sanitize_language_code_charset
+tests/test_i18n.py::TestSanitizeLanguage::test_sanitize_language_code_modifier
+tests/test_i18n.py::TestSanitizeLanguage::test_sanitize_language_code_charset_and_modifier
+tests/test_i18n.py::TestSanitizeLanguage::test_sanitize_language_code_territory_script_variant
+tests/test_i18n.py::TestSanitizeLanguage::test_sanitize_language_code_numeric
+tests/test_i18n.py::TestSanitizeLanguage::test_sanitize_language_code_numeric_variant
+tests/test_i18n.py::test_get_unaccessible_translator
+tests/test_i18n.py::TestI18NStack::test_lazy_gettext
+tests/test_i18n.py::TestI18NStack::test_plural_gettext
+tests/test_i18n.py::TestI18NStack::test_get_lang
+tests/test_i18n.py::TestI18NStack::test_gettext_default_lang
+tests/test_i18n.py::TestI18NStack::test_gettext_nop
+tests/test_i18n.py::TestI18NStack::test_null_translator
+tests/test_i18n.py::TestI18NStack::test_get_lang_nonexisting_lang
+tests/test_i18n.py::TestI18NStack::test_get_lang_existing
+tests/test_i18n.py::TestI18NStack::test_fallback
+tests/test_i18n.py::TestI18NStack::test_fallback_non_existing
+tests/test_i18n.py::TestI18NStack::test_fallback_fallback
+tests/test_i18n.py::TestI18NStack::test_get_lang_supported
+tests/test_i18n.py::TestI18NStack::test_get_lang_supported_without_lang
+tests/test_i18n.py::TestI18NStack::test_force_lang
+tests/test_i18n.py::TestI18NStack::test_get_lang_no_session
+tests/test_i18n.py::TestI18NStackDefaultLang::test_get_lang_supported_with_default_lang
+tests/test_i18n.py::TestI18NNativeLang::test_i18n_no_native
+tests/test_i18n.py::TestI18NNativeLang::test_i18n_native
+tests/test_i18n.py::TestI18NNativeLang::test_i18n_native_with_locale
+tests/test_jsonify.py::test_string
+tests/test_jsonify.py::test_list
+tests/test_jsonify.py::test_list_iter
+tests/test_jsonify.py::test_list_allowed_iter
+tests/test_jsonify.py::test_dictionary
+tests/test_jsonify.py::test_nospecificjson
+tests/test_jsonify.py::test_exlicitjson
+tests/test_jsonify.py::test_exlicitjson_in_list
+tests/test_jsonify.py::test_exlicitjson_in_dict
+tests/test_jsonify.py::test_datetime
+tests/test_jsonify.py::test_datetime_iso
+tests/test_jsonify.py::test_date_iso
+tests/test_jsonify.py::test_datetime_time
+tests/test_jsonify.py::test_datetime_time_iso
+tests/test_jsonify.py::test_decimal
+tests/test_jsonify.py::test_objectid
+tests/test_jsonify.py::test_multidict
+tests/test_jsonify.py::test_json_encode_lazy_url
+tests/test_jsonify.py::test_json_encode_lazy_string
+tests/test_jsonify.py::test_json_encode_generators
+tests/test_jsonify_sqlalchemy.py::test_saobj
+tests/test_jsonify_sqlalchemy.py::test_salist
+tests/test_jsonify_sqlalchemy.py::test_select_row
+tests/test_jsonify_sqlalchemy.py::test_select_rows
+tests/test_jsonify_sqlalchemy.py::test_explicit_saobj
+tests/test_jsonify_sqlalchemy.py::test_detached_saobj
+tests/test_jsonify_sqlalchemy.py::test_select_rows_datetime
+tests/test_middlewares.py::TestDBSessionRemoverMiddleware::test_close_is_called
+tests/test_middlewares.py::TestDBSessionRemoverMiddleware::test_session_is_removed
+tests/test_middlewares.py::TestDBSessionRemoverMiddleware::test_session_is_removed_on_crash
+tests/test_middlewares.py::TestMingSessionRemoverMiddlewaree::test_close_is_called
+tests/test_middlewares.py::TestMingSessionRemoverMiddlewaree::test_session_is_removed
+tests/test_middlewares.py::TestMingSessionRemoverMiddlewaree::test_session_is_removed_on_crash
+tests/test_predicates.py::TestPredicate::test_evaluate_isnt_implemented
+tests/test_predicates.py::TestPredicate::test_message_is_changeable
+tests/test_predicates.py::TestPredicate::test_message_isnt_changed_unless_required
+tests/test_predicates.py::TestPredicate::test_repr_uses_stable_attributes_for_custom_predicates
+tests/test_predicates.py::TestPredicate::test_unicode_messages
+tests/test_predicates.py::TestPredicate::test_authorized
+tests/test_predicates.py::TestPredicate::test_unauthorized
+tests/test_predicates.py::TestPredicate::test_unauthorized_with_unicode_message
+tests/test_predicates.py::TestPredicate::test_custom_failure_message
+tests/test_predicates.py::TestPredicate::test_credentials_dict_when_anonymous
+tests/test_predicates.py::TestContextRelatedBoolPredicate::test_success
+tests/test_predicates.py::TestContextRelatedBoolPredicate::test_faillure
+tests/test_predicates.py::TestCompoundPredicate::test_one_predicate_works
+tests/test_predicates.py::TestCompoundPredicate::test_two_predicates_work
+tests/test_predicates.py::TestNotPredicate::test_failure
+tests/test_predicates.py::TestNotPredicate::test_failure_with_custom_message
+tests/test_predicates.py::TestNotPredicate::test_success
+tests/test_predicates.py::TestAllPredicate::test_one_true
+tests/test_predicates.py::TestAllPredicate::test_one_false
+tests/test_predicates.py::TestAllPredicate::test_two_true
+tests/test_predicates.py::TestAllPredicate::test_two_false
+tests/test_predicates.py::TestAllPredicate::test_two_mixed
+tests/test_predicates.py::TestAnyPredicate::test_one_true
+tests/test_predicates.py::TestAnyPredicate::test_one_false
+tests/test_predicates.py::TestAnyPredicate::test_two_true
+tests/test_predicates.py::TestAnyPredicate::test_two_false
+tests/test_predicates.py::TestAnyPredicate::test_two_mixed
+tests/test_predicates.py::TestIsUserPredicate::test_user_without_credentials
+tests/test_predicates.py::TestIsUserPredicate::test_user_without_userid
+tests/test_predicates.py::TestIsUserPredicate::test_right_user
+tests/test_predicates.py::TestIsUserPredicate::test_wrong_user
+tests/test_predicates.py::TestInGroupPredicate::test_user_belongs_to_group
+tests/test_predicates.py::TestInGroupPredicate::test_user_doesnt_belong_to_group
+tests/test_predicates.py::TestInAllGroupsPredicate::test_user_belongs_to_groups
+tests/test_predicates.py::TestInAllGroupsPredicate::test_user_doesnt_belong_to_groups
+tests/test_predicates.py::TestInAllGroupsPredicate::test_user_doesnt_belong_to_one_group
+tests/test_predicates.py::TestInAnyGroupsPredicate::test_user_belongs_to_groups
+tests/test_predicates.py::TestInAnyGroupsPredicate::test_user_doesnt_belong_to_groups
+tests/test_predicates.py::TestInAnyGroupsPredicate::test_user_doesnt_belong_to_one_group
+tests/test_predicates.py::TestIsAnonymousPredicate::test_authenticated_user
+tests/test_predicates.py::TestIsAnonymousPredicate::test_anonymous_user
+tests/test_predicates.py::TestNotAnonymousPredicate::test_authenticated_user
+tests/test_predicates.py::TestNotAnonymousPredicate::test_anonymous_user
+tests/test_predicates.py::TestHasPermissionPredicate::test_user_has_permission
+tests/test_predicates.py::TestHasPermissionPredicate::test_user_doesnt_have_permission
+tests/test_predicates.py::TestHasAllPermissionsPredicate::test_user_has_all_permissions
+tests/test_predicates.py::TestHasAllPermissionsPredicate::test_user_doesnt_have_permissions
+tests/test_predicates.py::TestHasAllPermissionsPredicate::test_user_has_one_permission
+tests/test_predicates.py::TestUserHasAnyPermissionsPredicate::test_user_has_all_permissions
+tests/test_predicates.py::TestUserHasAnyPermissionsPredicate::test_user_doesnt_have_all_permissions
+tests/test_predicates.py::TestUserHasAnyPermissionsPredicate::test_user_has_one_permission
+tests/test_render.py::test_render_missing_renderer
+tests/test_render.py::test_render_default
+tests/test_render.py::test_jinja_lookup_nonexisting_template
+tests/test_render.py::TestKajikiSupport::test_template_found
+tests/test_render.py::TestKajikiSupport::test_dotted_template_not_found
+tests/test_render.py::TestKajikiSupport::test_filename_template_not_found
+tests/test_render.py::TestMakoLookup::test_adjust_uri
+tests/test_render.py::TestMakoLookup::test_local_lookup
+tests/test_render.py::TestMakoLookup::test_passthrough_text_literal__check
+tests/test_render.py::TestMakoLookup::test__check_not_existing_anymore
+tests/test_render.py::TestMakoLookup::test_never_existed
+tests/test_render.py::TestMakoLookup::test__check_should_reload_on_cache_expire
+tests/test_render.py::TestMakoLookup::test__check_should_not_reload_when_disabled
+tests/test_render.py::TestMakoLookup::test_fallback_validation_context_in_templates
+tests/test_request_params.py::TestRequestParameterEquivalence::test_required_action_argument_is_satisfied_by_equivalent_parameter_sources[query]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_required_action_argument_is_satisfied_by_equivalent_parameter_sources[positional]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_required_action_argument_is_satisfied_by_equivalent_parameter_sources[multipart]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_required_action_argument_is_satisfied_by_equivalent_parameter_sources[json]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_validation_sees_equivalent_parameter_sources[query]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_validation_sees_equivalent_parameter_sources[positional]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_validation_sees_equivalent_parameter_sources[multipart]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_validation_sees_equivalent_parameter_sources[json]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_validation_accepts_json_native_types
+tests/test_request_params.py::TestRequestParameterEquivalence::test_json_content_type_media_type_is_case_insensitive
+tests/test_request_params.py::TestRequestParameterEquivalence::test_before_validate_hook_sees_equivalent_parameter_sources[query]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_before_validate_hook_sees_equivalent_parameter_sources[multipart]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_before_validate_hook_sees_equivalent_parameter_sources[json]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_before_call_hook_sees_equivalent_parameter_sources[query]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_before_call_hook_sees_equivalent_parameter_sources[multipart]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_before_call_hook_sees_equivalent_parameter_sources[json]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_controller_before_hook_sees_equivalent_parameter_sources[query]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_controller_before_hook_sees_equivalent_parameter_sources[positional]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_controller_before_hook_sees_equivalent_parameter_sources[multipart]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_controller_before_hook_sees_equivalent_parameter_sources[json]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_paginate_sees_equivalent_parameter_sources[query]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_paginate_sees_equivalent_parameter_sources[multipart]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_paginate_sees_equivalent_parameter_sources[json]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_rest_method_override_is_ignored_for_equivalent_parameter_sources[query]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_rest_method_override_is_ignored_for_equivalent_parameter_sources[multipart]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_rest_method_override_is_ignored_for_equivalent_parameter_sources[json]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_multipart_body_combines_with_query_params_on_collision
+tests/test_request_params.py::TestRequestParameterEquivalence::test_json_body_overrides_query_params_on_collision
+tests/test_request_params.py::TestRequestParameterEquivalence::test_decode_params_decorator_can_coexist_with_json_params
+tests/test_request_params.py::TestRequestParameterEquivalence::test_empty_json_body_is_bad_request
+tests/test_request_params.py::TestRequestParameterEquivalence::test_invalid_json_body_is_bad_request
+tests/test_request_params.py::TestRequestParameterEquivalence::test_non_object_json_body_is_bad_request[json_body0]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_non_object_json_body_is_bad_request[json_body1]
+tests/test_request_params.py::TestRequestParameterEquivalence::test_json_params_are_disabled_by_default
+tests/test_request_params.py::TestRequestParameterEquivalence::test_json_params_can_be_explicitly_disabled
+tests/test_request_params.py::TestRequestParameterEquivalence::test_json_params_respect_ignore_parameters
+tests/test_request_params.py::TestRequestParameterEquivalence::test_json_params_are_available_in_routing_args
+tests/test_request_params.py::TestRequestParameterEquivalenceWithUrlArgs::test_url_positional_args_win_when_mixed_with_parameter_sources[query]
+tests/test_request_params.py::TestRequestParameterEquivalenceWithUrlArgs::test_url_positional_args_win_when_mixed_with_parameter_sources[multipart]
+tests/test_request_params.py::TestRequestParameterEquivalenceWithUrlArgs::test_url_positional_args_win_when_mixed_with_parameter_sources[json]
+tests/test_request_params.py::TestRequestParameterEquivalenceWithUrlArgs::test_request_args_params_uses_url_arg_over_json_param
+tests/test_rest_controller_dispatch.py::TestTGControllerRoot::test_root_default_dispatch
+tests/test_rest_controller_dispatch.py::TestTGController::test_lookup
+tests/test_rest_controller_dispatch.py::TestTGController::test_deprecated_lookup
+tests/test_rest_controller_dispatch.py::TestTGController::test_lookup_with_dispatch
+tests/test_rest_controller_dispatch.py::TestTGController::test_root_method_dispatch
+tests/test_rest_controller_dispatch.py::TestTGController::test_root_index_dispatch
+tests/test_rest_controller_dispatch.py::TestTGController::test_no_sub_index_dispatch
+tests/test_rest_controller_dispatch.py::TestTGController::test_root_default_dispatch
+tests/test_rest_controller_dispatch.py::TestTGController::test_default_dispatch_not_found_in_sub_controller
+tests/test_rest_controller_dispatch.py::TestTGController::test_root_method_dispatch_with_trailing_slash
+tests/test_rest_controller_dispatch.py::TestTGController::test_sub_method_dispatch
+tests/test_rest_controller_dispatch.py::TestTGController::test_custom_dispatch
+tests/test_rest_controller_dispatch.py::TestRestController::test_options
+tests/test_rest_controller_dispatch.py::TestRestController::test_post
+tests/test_rest_controller_dispatch.py::TestRestController::test_custom_action_simple_get
+tests/test_rest_controller_dispatch.py::TestRestController::test_custom_action_simple_post
+tests/test_rest_controller_dispatch.py::TestRestController::test_custom_action_simple_post_ignores_method_override
+tests/test_rest_controller_dispatch.py::TestRestController::test_custom_action_get
+tests/test_rest_controller_dispatch.py::TestRestController::test_custom_action_post
+tests/test_rest_controller_dispatch.py::TestRestController::test_get
+tests/test_rest_controller_dispatch.py::TestRestController::test_put
+tests/test_rest_controller_dispatch.py::TestRestController::test_put_method_override_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_put_method_override_param_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_get_with_put_override_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_get_with_delete_override_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_get_with_post_override_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_delete
+tests/test_rest_controller_dispatch.py::TestRestController::test_delete_method_override_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_get_all
+tests/test_rest_controller_dispatch.py::TestRestController::test_get_one
+tests/test_rest_controller_dispatch.py::TestRestController::test_get_delete
+tests/test_rest_controller_dispatch.py::TestRestController::test_post_delete_params_override_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_post_delete_var_override_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_get_delete_var
+tests/test_rest_controller_dispatch.py::TestRestController::test_get_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_get_sub_controller
+tests/test_rest_controller_dispatch.py::TestRestController::test_put_sub_controller
+tests/test_rest_controller_dispatch.py::TestRestController::test_post_sub_controller
+tests/test_rest_controller_dispatch.py::TestRestController::test_post_miss
+tests/test_rest_controller_dispatch.py::TestRestController::test_get_empty
+tests/test_rest_controller_dispatch.py::TestRestController::test_post_empty
+tests/test_rest_controller_dispatch.py::TestRestController::test_put_empty
+tests/test_rest_controller_dispatch.py::TestRestController::test_delete_empty
+tests/test_rest_controller_dispatch.py::TestRestController::test_put_miss
+tests/test_rest_controller_dispatch.py::TestRestController::test_delete_miss
+tests/test_rest_controller_dispatch.py::TestRestController::test_get_miss
+tests/test_rest_controller_dispatch.py::TestRestController::test_post_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_new_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_edit_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_delete_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_with_rest_delete
+tests/test_rest_controller_dispatch.py::TestRestController::test_put_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_get_all_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_get_all_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_get_one_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_edit_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_edit_var_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_delete_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_new_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_var_get_one_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_var_put_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_post_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_post_delete_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_put_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_put_override_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_var_delete_method
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_delete_var_override_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_var_put_override_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_var_sub_delete_override_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_new
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_edit
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_post
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_put
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_post_opt
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_put_opt
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_put_opt_override_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_delete_opt_override_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_put_post_req
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_put_req_override_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_post_req_bad
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_delete_override_is_ignored
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_get_delete
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_post_delete
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_get_fxn
+tests/test_rest_controller_dispatch.py::TestRestController::test_sub_post_fxn
+tests/test_stack/config/test_config.py::test_basic_stack
+tests/test_stack/config/test_config.py::test_config_reading
+tests/test_stack/config/test_config.py::test_config_writing
+tests/test_stack/dispatch/test_config.py::test_basic_stack
+tests/test_stack/dispatch/test_config.py::test_config_reading
+tests/test_stack/dispatch/test_config.py::test_config_writing
+tests/test_stack/dispatch/test_decorated_controller.py::TestHooks::test_hooks_syswide
+tests/test_stack/dispatch/test_decorated_controller.py::TestExpose::test_unregisterd_renderers_detection
+tests/test_stack/dispatch/test_decorated_controller.py::TestExpose::test_use_default_renderer
+tests/test_stack/dispatch/test_decorated_controller.py::TestExpose::test_expose_without_function_does_nothing
+tests/test_stack/dispatch/test_decorated_controller.py::TestExpose::test_expose_idempotent
+tests/test_stack/dispatch/test_decorated_controller.py::TestDecorators::test_without_trailing_slash
+tests/test_stack/dispatch/test_decorated_controller.py::TestDecorators::test_with_trailing_slash
+tests/test_stack/dispatch/test_decorated_controller.py::TestDecorators::test_with_engine
+tests/test_stack/dispatch/test_decorated_controller.py::TestDecorators::test_with_engine_without_params
+tests/test_stack/dispatch/test_decorated_controller.py::TestDecorators::test_with_engine_nopop
+tests/test_stack/dispatch/test_decorated_controller.py::TestDecorators::test_with_engine_pop
+tests/test_stack/dispatch/test_decorated_controller.py::TestDecorators::test_with_engine_using_list
+tests/test_stack/dispatch/test_url_dispatch.py::test_tg_style_default
+tests/test_stack/dispatch/test_url_dispatch.py::test_url_encoded_param_passing
+tests/test_stack/dispatch/test_url_dispatch.py::test_tg_style_index
+tests/test_stack/dispatch/test_url_dispatch.py::test_tg_style_subcontroller_index
+tests/test_stack/dispatch/test_url_dispatch.py::test_tg_style_subcontroller_default
+tests/test_stack/dispatch/test_url_dispatch.py::test_redirect_absolute
+tests/test_stack/dispatch/test_url_dispatch.py::test_redirect_relative
+tests/test_stack/dispatch/test_url_dispatch.py::test_redirect_external
+tests/test_stack/dispatch/test_url_dispatch.py::test_redirect_param
+tests/test_stack/dispatch/test_url_dispatch.py::test_redirect_cookie
+tests/test_stack/dispatch/test_url_dispatch.py::test_subcontroller_redirect_subindex
+tests/test_stack/dispatch/test_url_dispatch.py::test_subcontroller_redirect_sub2index
+tests/test_stack/dispatch/test_url_dispatch.py::test_subcontroller_redirect_no_slash_sub2index
+tests/test_stack/dispatch/test_url_dispatch.py::test_redirect_to_list_of_strings
+tests/test_stack/dispatch/test_url_dispatch.py::test_flash_redirect
+tests/test_stack/dispatch/test_url_dispatch.py::test_bigflash_redirect
+tests/test_stack/dispatch/test_url_dispatch.py::test_flash_no_redirect
+tests/test_stack/dispatch/test_url_dispatch.py::test_flash_unicode
+tests/test_stack/dispatch/test_url_dispatch.py::test_flash_status
+tests/test_stack/dispatch/test_url_dispatch.py::test_flash_javascript
+tests/test_stack/dispatch/test_url_dispatch.py::test_flash_javascript_uses_json_parse_not_eval
+tests/test_stack/dispatch/test_url_dispatch.py::test_flash_render_plain
+tests/test_stack/dispatch/test_url_dispatch.py::test_flash_render_plain_with_html
+tests/test_stack/dispatch/test_url_dispatch.py::test_flash_render_no_message
+tests/test_stack/dispatch/test_url_dispatch.py::test_custom_content_type
+tests/test_stack/dispatch/test_url_dispatch.py::test_custom_text_plain_content_type
+tests/test_stack/dispatch/test_url_dispatch.py::test_custom_content_type2
+tests/test_stack/dispatch/test_url_dispatch.py::test_basicurls
+tests/test_stack/dispatch/test_url_dispatch.py::test_ignore_parameters
+tests/test_stack/dispatch/test_url_dispatch.py::test_https_redirect
+tests/test_stack/dispatch/test_url_dispatch.py::test_return_non_string
+tests/test_stack/dispatch/test_url_dispatch.py::test_return_none
+tests/test_stack/dispatch/test_url_dispatch.py::test_return_modified_response
+tests/test_stack/dispatch/test_url_dispatch.py::TestVisits::test_visit_path_sub1
+tests/test_stack/dispatch/test_url_dispatch.py::TestVisits::test_visit_path_nested
+tests/test_stack/dispatch/test_url_dispatch.py::TestVisits::test_visit_path_nested_index
+tests/test_stack/dispatch/test_url_dispatch.py::TestVisits::test_runtime_visit_path_subcontroller
+tests/test_stack/dispatch/test_url_dispatch.py::TestVisits::test_runtime_visit_path
+tests/test_stack/rendering/test_decorators.py::TestTGController::test_simple_jsonification
+tests/test_stack/rendering/test_decorators.py::TestTGController::test_multi_dispatch_json
+tests/test_stack/rendering/test_decorators.py::TestTGController::test_json_with_object
+tests/test_stack/rendering/test_decorators.py::TestTGController::test_json_with_bad_object
+tests/test_stack/rendering/test_decorators.py::TestTGController::test_multiple_engines
+tests/test_stack/rendering/test_decorators.py::TestTGController::test_decode_params_json
+tests/test_stack/rendering/test_decorators.py::TestTGController::test_decode_params_json_invalid
+tests/test_stack/rendering/test_decorators.py::TestTGController::test_decode_params_notjson
+tests/test_stack/rendering/test_decorators.py::TestExposeInheritance::test_inherited_expose_template
+tests/test_stack/rendering/test_decorators.py::TestExposeInheritance::test_inherited_expose_override
+tests/test_stack/rendering/test_decorators.py::TestExposeInheritance::test_inherited_expose_hooks
+tests/test_stack/rendering/test_decorators.py::TestExposeLazyInheritance::test_lazy_inheritance
+tests/test_stack/rendering/test_decorators.py::TestExposeLazyInheritance::test_lazy_inheritance_with_template
+tests/test_stack/rendering/test_decorators.py::TestExposeLazyInheritance::test_lazy_inheritance_with_nested_template
+tests/test_stack/rendering/test_decorators.py::TestExposeLazyInheritance::test_lazy_inheritance_with_3nested_template
+tests/test_stack/rendering/test_dotted_rendering.py::test_default_chameleon_genshi_renderer
+tests/test_stack/rendering/test_dotted_rendering.py::test_default_kajiki_renderer
+tests/test_stack/rendering/test_dotted_rendering.py::test_kajiki_i18n
+tests/test_stack/rendering/test_dotted_rendering.py::test_kajiki_i18n_de
+tests/test_stack/rendering/test_dotted_rendering.py::test_kajiki_missing_template
+tests/test_stack/rendering/test_dotted_rendering.py::test_jinja_dotted
+tests/test_stack/rendering/test_dotted_rendering.py::test_jinja_inherits_dotted
+tests/test_stack/rendering/test_dotted_rendering.py::test_jinja_inherits_mixed
+tests/test_stack/rendering/test_dotted_rendering.py::test_jinja_i18n
+tests/test_stack/rendering/test_dotted_rendering.py::test_jinja_i18n_en
+tests/test_stack/rendering/test_dotted_rendering.py::test_jinja_i18n_de
+tests/test_stack/rendering/test_dotted_rendering.py::test_default_genshi_renderer
+tests/test_stack/rendering/test_dotted_rendering.py::test_genshi_inheritance
+tests/test_stack/rendering/test_dotted_rendering.py::test_genshi_sub_inheritance
+tests/test_stack/rendering/test_dotted_rendering.py::test_genshi_sub_inheritance_frombottom
+tests/test_stack/rendering/test_dotted_rendering.py::test_mako_renderer
+tests/test_stack/rendering/test_dotted_rendering.py::test_mako_inheritance
+tests/test_stack/rendering/test_pagination.py::TestPagination::test_basic_pagination
+tests/test_stack/rendering/test_pagination.py::TestPagination::test_pagination_negative
+tests/test_stack/rendering/test_pagination.py::TestPagination::test_pagination_items_per_page
+tests/test_stack/rendering/test_pagination.py::TestPagination::test_pagination_items_per_page_negative
+tests/test_stack/rendering/test_pagination.py::TestPagination::test_pagination_non_paginable
+tests/test_stack/rendering/test_pagination.py::TestPagination::test_pagination_with_validation
+tests/test_stack/rendering/test_pagination.py::TestPagination::test_validation_with_pagination
+tests/test_stack/rendering/test_pagination.py::TestPagination::test_pagination_with_link_args
+tests/test_stack/rendering/test_pagination.py::TestPagination::test_multiple_paginators
+tests/test_stack/rendering/test_pagination.py::TestPagination::test_json_pagination
+tests/test_stack/rendering/test_pagination.py::TestPage::test_not_a_number_page
+tests/test_stack/rendering/test_pagination.py::TestPage::test_empty_list
+tests/test_stack/rendering/test_pagination.py::TestPage::test_page_out_of_bound
+tests/test_stack/rendering/test_pagination.py::TestPage::test_page_out_of_lower_bound
+tests/test_stack/rendering/test_pagination.py::TestPage::test_navigator_one_page
+tests/test_stack/rendering/test_pagination.py::TestPage::test_navigator_middle_page
+tests/test_stack/rendering/test_pagination.py::TestPage::test_navigator_ajax
+tests/test_stack/rendering/test_pagination.py::TestPageSQLA::test_relationship
+tests/test_stack/rendering/test_pagination.py::TestPageSQLA::test_query
+tests/test_stack/rendering/test_pagination.py::TestPageSQLA::test_json_query
+tests/test_stack/rendering/test_pagination.py::TestPageMing::test_query
+tests/test_stack/rendering/test_pagination.py::TestPageMing::test_json_query
+tests/test_stack/rendering/test_pagination.py::TestPageMing::test_relation
+tests/test_stack/rendering/test_rendering.py::test_default_genshi_renderer
+tests/test_stack/rendering/test_rendering.py::test_genshi_nameconstant
+tests/test_stack/rendering/test_rendering.py::test_genshi_doctype_html5
+tests/test_stack/rendering/test_rendering.py::test_genshi_auto_doctype
+tests/test_stack/rendering/test_rendering.py::test_genshi_method_html
+tests/test_stack/rendering/test_rendering.py::test_genshi_method_xhtml
+tests/test_stack/rendering/test_rendering.py::test_genshi_doctype_html
+tests/test_stack/rendering/test_rendering.py::test_genshi_doctype_xhtml_strict
+tests/test_stack/rendering/test_rendering.py::test_genshi_doctype_html_maps_to_xhtml
+tests/test_stack/rendering/test_rendering.py::test_genshi_method_html_maps_to_xhtml
+tests/test_stack/rendering/test_rendering.py::test_genshi_method_xml_overridden_by_content_type_html
+tests/test_stack/rendering/test_rendering.py::test_genshi_method_xhtml_is_ok_with_content_type_html
+tests/test_stack/rendering/test_rendering.py::test_genshi_doctype_xhtml_maps_to_html
+tests/test_stack/rendering/test_rendering.py::test_genshi_method_xhtml_maps_to_html
+tests/test_stack/rendering/test_rendering.py::test_genshi_method_xml_overridden_by_content_type_xhtml
+tests/test_stack/rendering/test_rendering.py::test_genshi_method_html_overridden_by_content_type_xhtml
+tests/test_stack/rendering/test_rendering.py::test_genshi_explicit_no_doctype
+tests/test_stack/rendering/test_rendering.py::test_genshi_explicit_doctype_html
+tests/test_stack/rendering/test_rendering.py::test_genshi_explicit_doctype_xhtml
+tests/test_stack/rendering/test_rendering.py::test_html_priority_for_ie
+tests/test_stack/rendering/test_rendering.py::test_genshi_foreign_characters
+tests/test_stack/rendering/test_rendering.py::test_genshi_inheritance
+tests/test_stack/rendering/test_rendering.py::test_genshi_sub_inheritance
+tests/test_stack/rendering/test_rendering.py::test_genshi_sub_inheritance_from_bottom
+tests/test_stack/rendering/test_rendering.py::test_chameleon_genshi_base
+tests/test_stack/rendering/test_rendering.py::test_chameleon_genshi_inheritance
+tests/test_stack/rendering/test_rendering.py::test_jinja_autoload
+tests/test_stack/rendering/test_rendering.py::test_jinja_extensions
+tests/test_stack/rendering/test_rendering.py::test_jinja_buildin_filters
+tests/test_stack/rendering/test_rendering.py::test_jinja_custom_filters
+tests/test_stack/rendering/test_rendering.py::test_jinja_autoload_filters
+tests/test_stack/rendering/test_rendering.py::test_mako_renderer
+tests/test_stack/rendering/test_rendering.py::test_mako_renderer_compiled
+tests/test_stack/rendering/test_rendering.py::test_mako_renderer_compiled_existing
+tests/test_stack/rendering/test_rendering.py::test_mako_renderer_compiled_no_access
+tests/test_stack/rendering/test_rendering.py::test_mako_renderer_compiled_no_access_parent
+tests/test_stack/rendering/test_rendering.py::test_mako_inheritance
+tests/test_stack/rendering/test_rendering.py::test_template_override
+tests/test_stack/rendering/test_rendering.py::test_template_override_wts
+tests/test_stack/rendering/test_rendering.py::test_template_override_content_type
+tests/test_stack/rendering/test_rendering.py::test_template_custom_format_default
+tests/test_stack/rendering/test_rendering.py::test_template_custom_format_xml
+tests/test_stack/rendering/test_rendering.py::test_template_custom_format_json
+tests/test_stack/rendering/test_rendering.py::test_template_custom_format_html
+tests/test_stack/rendering/test_rendering.py::test_template_custom_format_nonexisting
+tests/test_stack/rendering/test_rendering.py::test_template_override_multiple_content_type
+tests/test_stack/rendering/test_rendering.py::test_override_template_on_noncontroller
+tests/test_stack/rendering/test_rendering.py::test_jinja2_manual_rendering
+tests/test_stack/rendering/test_rendering.py::test_no_template
+tests/test_stack/rendering/test_rendering.py::test_genshi_manual_render_no_doctype
+tests/test_stack/rendering/test_rendering.py::test_genshi_manual_render_auto_doctype
+tests/test_stack/rendering/test_rendering.py::test_genshi_manual_render_html_doctype
+tests/test_stack/rendering/test_rendering.py::test_genshi_manual_render_svg_doctype
+tests/test_stack/rendering/test_rendering.py::test_genshi_methods_for_doctype
+tests/test_stack/rendering/test_rendering.py::test_variable_provider
+tests/test_stack/rendering/test_rendering.py::test_index_dotted_with_forced_extension
+tests/test_stack/rendering/test_rendering.py::test_render_hooks
+tests/test_stack/rendering/test_rendering.py::TestEngineDetection::test_no_engine_for_content_type
+tests/test_stack/rendering/test_rendering.py::TestEngineDetection::test_content_type_provided
+tests/test_stack/rendering/test_rendering.py::TestTemplateCaching::test_basic
+tests/test_stack/rendering/test_rendering.py::TestTemplateCaching::test_default_type
+tests/test_stack/rendering/test_rendering.py::TestTemplateCaching::test_template_caching_options
+tests/test_stack/rendering/test_rendering.py::TestJSONRendering::test_jsonp
+tests/test_stack/rendering/test_rendering.py::TestJSONRendering::test_jsonp_with_key
+tests/test_stack/rendering/test_rendering.py::TestJSONRendering::test_jsonp_missing_callback
+tests/test_stack/rendering/test_rendering.py::TestJSONRendering::test_json_isodates_default
+tests/test_stack/rendering/test_rendering.py::TestJSONRendering::test_json_isodates
+tests/test_stack/rendering/test_rendering.py::TestJSONRendering::test_json_without_isodates
+tests/test_stack/rendering/test_rendering.py::TestJSONRendering::test_json_lists_allowing
+tests/test_stack/rendering/test_rendering.py::TestJSONRendering::test_json_return_list
+tests/test_stack/test_authz.py::TestLoginLogout::test_user_login
+tests/test_stack/test_authz.py::TestLoginLogout::test_user_login_without_identifier
+tests/test_stack/test_authz.py::TestLoginLogout::test_user_logout
+tests/test_stack/test_authz.py::TestLoginLogout::test_user_override
+tests/test_stack/test_authz.py::TestRequire::test_authz_custom_allow_only
+tests/test_stack/test_authz.py::TestRequire::test_authz_granted_in_root_controller
+tests/test_stack/test_authz.py::TestRequire::test_multiple_requirements_passed
+tests/test_stack/test_authz.py::TestRequire::test_multiple_requirements_blocked_1
+tests/test_stack/test_authz.py::TestRequire::test_multiple_requirements_blocked_2
+tests/test_stack/test_authz.py::TestRequire::test_multiple_requirements_all_registered
+tests/test_stack/test_authz.py::TestRequire::test_authz_denied_in_root_controller
+tests/test_stack/test_authz.py::TestRequire::test_authz_granted_in_sub_controller
+tests/test_stack/test_authz.py::TestRequire::test_authz_denied_in_sub_controller
+tests/test_stack/test_authz.py::TestRequire::test_smart_auth_json
+tests/test_stack/test_authz.py::TestRequire::test_smart_auth_json_allow_only
+tests/test_stack/test_authz.py::TestRequire::test_auth_passthrough
+tests/test_stack/test_authz.py::TestRequireWithValidation::test_anonymous_invalid_input_is_denied
+tests/test_stack/test_authz.py::TestRequireWithValidation::test_authorized_valid_input_checks_authorization_once
+tests/test_stack/test_authz.py::TestAllowOnlyDecoratorInSubController::test_authz_granted_without_require
+tests/test_stack/test_authz.py::TestAllowOnlyDecoratorInSubController::test_authz_denied_without_require
+tests/test_stack/test_authz.py::TestAllowOnlyDecoratorInSubController::test_authz_granted_with_require
+tests/test_stack/test_authz.py::TestAllowOnlyDecoratorInSubController::test_authz_denied_with_require
+tests/test_stack/test_authz.py::TestAllowOnlyAttributeInSubController::test_authz_granted_without_require
+tests/test_stack/test_authz.py::TestAllowOnlyAttributeInSubController::test_authz_denied_without_require
+tests/test_stack/test_authz.py::TestAllowOnlyAttributeInSubController::test_authz_granted_with_require
+tests/test_stack/test_authz.py::TestAllowOnlyAttributeInSubController::test_authz_denied_with_require
+tests/test_stack/test_authz.py::TestAllowOnlyAttributeAndDefaultAuthzDenialHandler::test_authz_granted
+tests/test_stack/test_authz.py::TestAllowOnlyAttributeAndDefaultAuthzDenialHandler::test_authz_denied
+tests/test_stack/test_authz.py::TestAppWideAuthzWithAllowOnlyDecorator::test_authz_granted_without_require
+tests/test_stack/test_authz.py::TestAppWideAuthzWithAllowOnlyDecorator::test_authz_denied_without_require
+tests/test_stack/test_authz.py::TestAppWideAuthzWithAllowOnlyDecorator::test_authz_granted_with_require
+tests/test_stack/test_authz.py::TestAppWideAuthzWithAllowOnlyDecorator::test_authz_denied_with_require
+tests/test_stack/test_authz.py::TestAppWideAuthzWithAllowOnlyAttribute::test_authz_granted_without_require
+tests/test_stack/test_authz.py::TestAppWideAuthzWithAllowOnlyAttribute::test_authz_denied_without_require
+tests/test_stack/test_authz.py::TestAppWideAuthzWithAllowOnlyAttribute::test_authz_granted_with_require
+tests/test_stack/test_authz.py::TestAppWideAuthzWithAllowOnlyAttribute::test_authz_denied_with_require
+tests/test_stack/test_authz.py::TestProtectedRESTContoller::test_authz_granted
+tests/test_stack/test_authz.py::TestProtectedRESTContoller::test_authz_denied
+tests/test_stack/test_authz.py::TestProtectedWSGIApplication::test_authz_granted
+tests/test_stack/test_authz.py::TestProtectedWSGIApplication::test_authz_denied
+tests/test_stack/test_authz.py::TestLoggedErrorTGController::test_logged_index
+tests/test_stack/test_authz.py::TestLoggedErrorTGController::test_logged_error
+tests/test_stack/test_authz.py::TestDiscardingIdentityWhenUserNone::test_authz_custom_allow_only
+tests/test_stack/test_authz.py::TestDiscardingIdentityWhenUserNone::test_user_is_discarded_when_metadata_is_none
+tests/test_stack/test_authz.py::TestDiscardingIdentityWhenUserNone::test_user_is_kept_when_metadata_available
+tests/test_stack/test_registry.py::test_stacked_object_dir
+tests/test_stack/test_registry.py::test_stacked_object_dir_fail
+tests/test_stack/test_registry.py::test_stacked_object_callable
+tests/test_stack/test_registry.py::test_stacked_object_common_actions
+tests/test_stack/test_registry.py::test_stacked_object_pop_something_else
+tests/test_stack/test_registry.py::test_stacked_object_pop_never_registered
+tests/test_stack/test_registry.py::test_stacked_object_non_string_name
+tests/test_stack/test_registry.py::test_stacked_object_stack
+tests/test_stack/test_registry.py::test_stacked_object_preserve_empty
+tests/test_stack/test_registry.py::test_stacked_object_preserved
+tests/test_stack/test_registry.py::test_stacked_object_async_contexts
+tests/test_stack/test_registry.py::test_stacked_object_inspect
+tests/test_stack/test_registry.py::test_stacked_object_iscoroutinefunction
+tests/test_stack/test_registry.py::test_simple
+tests/test_stack/test_registry.py::test_solo_registry
+tests/test_stack/test_registry.py::test_requests_do_not_retain_registry_context_bindings
+tests/test_stack/test_registry.py::test_registry_no_object_error
+tests/test_stack/test_registry.py::test_with_default_object
+tests/test_stack/test_registry.py::test_double_registry
+tests/test_stack/test_registry.py::test_really_deep_registry
+tests/test_stack/test_registry.py::test_iterating_response
+tests/test_stack/test_registry.py::test_registry_streaming
+tests/test_stack/test_registry.py::test_registry_streaming_exception
+tests/test_stack/test_registry.py::test_registry_not_preserved_when_disabled
+tests/test_stack/test_registry.py::test_registry_preserved_when_forcefuly_preserved
+tests/test_stack/test_registry.py::test_dispatch_config
+tests/test_stack/test_registry.py::test_stacked_object_twice
+tests/test_stack/test_registry.py::test_registry_manager_cleans_up_after_async_registration
+tests/test_stack/test_registry.py::test_registry_async_registration_is_isolated_from_wsgi_context
+tests/test_stack/test_request_local.py::TestRequest::test_quoted_path_info[/\xc3\xa4/a b%?-utf-8-/%C3%A4/a%20b%25%3F]
+tests/test_stack/test_request_local.py::TestRequest::test_quoted_path_info[/\xe4/a b%?-latin-1-/%E4/a%20b%25%3F]
+tests/test_stack/test_request_local.py::TestRequest::test_quoted_path_info[/\xc0/a b%?-utf-8-/%C0/a%20b%25%3F]
+tests/test_stack/test_request_local.py::TestRequest::test_language
+tests/test_stack/test_request_local.py::TestRequest::test_language_fallback
+tests/test_stack/test_request_local.py::TestRequest::test_language_fallback_already_there
+tests/test_stack/test_request_local.py::TestRequest::test_languages
+tests/test_stack/test_request_local.py::TestRequest::test_match_accept
+tests/test_stack/test_request_local.py::TestRequest::test_state_is_cached_property
+tests/test_stack/test_request_local.py::TestRequest::test_state_maps_to_tg_environ_keys
+tests/test_stack/test_request_local.py::TestRequest::test_disable_methods_use_request_state
+tests/test_stack/test_request_local.py::TestRequest::test_signed_cookie
+tests/test_stack/test_request_local.py::TestResponse::test_wsgi_response
+tests/test_stack/test_request_local.py::TestResponse::test_content_type
+tests/test_statics.py::TestStatics::test_plain_request
+tests/test_statics.py::TestStatics::test_unknown_content_type
+tests/test_statics.py::TestStatics::test_if_modified_since
+tests/test_statics.py::TestStatics::test_if_modified_since_invalid_date
+tests/test_statics.py::TestStatics::test_if_modified_since_future
+tests/test_statics.py::TestStatics::test_if_none_match
+tests/test_statics.py::TestStatics::test_if_none_match_different
+tests/test_statics.py::TestStatics::test_make_date
+tests/test_statics.py::TestStatics::test_304_on_post
+tests/test_statics.py::TestStatics::test_forbidden_path
+tests/test_statics.py::TestStatics::test_url_encoded_traversal
+tests/test_statics.py::TestStatics::test_nul_byte_path
+tests/test_statics.py::TestStatics::test_backslash_traversal_windows_semantics[/..\\..\\..\\Windows\\win.ini]
+tests/test_statics.py::TestStatics::test_backslash_traversal_windows_semantics[/css/..\\..\\..\\inetpub\\wwwroot\\web.config]
+tests/test_statics.py::TestStatics::test_backslash_traversal_windows_semantics[/..\\..\\app\\config\\app.ini]
+tests/test_statics.py::TestStatics::test_backslash_traversal_windows_semantics[/..%5C..%5C..%5CWindows%5Cwin.ini]
+tests/test_statics.py::TestStatics::test_backslash_traversal_windows_semantics[/css/..%5C..%5C..%5Cinetpub%5Cwwwroot%5Cweb.config]
+tests/test_statics.py::TestStatics::test_backslash_traversal_windows_semantics[/C:/Windows/win.ini]
+tests/test_statics.py::TestStatics::test_backslash_traversal_windows_semantics[/C:\\Windows\\win.ini]
+tests/test_statics.py::TestStatics::test_backslash_traversal_windows_semantics[/C:Windows\\win.ini]
+tests/test_statics.py::TestStatics::test_unc_path_neutralized_windows_semantics
+tests/test_statics.py::TestStatics::test_symlink_loop_no_500
+tests/test_statics.py::TestStatics::test_nested_path_served
+tests/test_statics.py::TestStatics::test_symlink_escaping_root_refused
+tests/test_statics.py::TestStatics::test_symlink_created_after_first_request_refused
+tests/test_statics.py::TestStatics::test_FileApp_non_existing_file
+tests/test_statics.py::TestStatics::test_wsgi_file_wrapper
+tests/test_tg_controller_dispatch.py::TestNotFoundController::test_not_found
+tests/test_tg_controller_dispatch.py::TestNotFoundController::test_not_found_blank
+tests/test_tg_controller_dispatch.py::TestNotFoundController::test_not_found_unicode
+tests/test_tg_controller_dispatch.py::TestNotFoundController::test_not_found_malformed_utf8[/%C0-environ0]
+tests/test_tg_controller_dispatch.py::TestNotFoundController::test_not_found_malformed_utf8[/%80-environ1]
+tests/test_tg_controller_dispatch.py::TestNotFoundController::test_not_found_malformed_utf8[/%C3%28-environ2]
+tests/test_tg_controller_dispatch.py::TestNotFoundController::test_not_found_malformed_utf8[/%E2%82-environ3]
+tests/test_tg_controller_dispatch.py::TestNotFoundController::test_not_found_malformed_utf8[/-environ4]
+tests/test_tg_controller_dispatch.py::TestNotFoundWithIndexController::test_not_found
+tests/test_tg_controller_dispatch.py::TestWSGIAppController::test_valid_wsgi
+tests/test_tg_controller_dispatch.py::TestWSGIAppControllerNotHTML::test_right_wsgi_headers
+tests/test_tg_controller_dispatch.py::TestTGController::test_enable_routing_args
+tests/test_tg_controller_dispatch.py::TestTGController::test_unexpected_arguments_are_discarded
+tests/test_tg_controller_dispatch.py::TestTGController::test_named_arguments_override_positional
+tests/test_tg_controller_dispatch.py::TestTGController::test_malformed_query_parameter_name_is_bad_request
+tests/test_tg_controller_dispatch.py::TestTGController::test_malformed_query_parameter_value_is_bad_request
+tests/test_tg_controller_dispatch.py::TestTGController::test_response_without_charset
+tests/test_tg_controller_dispatch.py::TestTGController::test_lookup
+tests/test_tg_controller_dispatch.py::TestTGController::test_lookup_with_sub
+tests/test_tg_controller_dispatch.py::TestTGController::test_lookup_with_args
+tests/test_tg_controller_dispatch.py::TestTGController::test_post_with_mixed_args
+tests/test_tg_controller_dispatch.py::TestTGController::test_validated_int
+tests/test_tg_controller_dispatch.py::TestTGController::test_validated_with_error_handler
+tests/test_tg_controller_dispatch.py::TestTGController::test_validated_with_remote_error_handler
+tests/test_tg_controller_dispatch.py::TestTGController::test_unknown_template
+tests/test_tg_controller_dispatch.py::TestTGController::test_mounted_wsgi_app_at_root
+tests/test_tg_controller_dispatch.py::TestTGController::test_mounted_wsgi_app_at_subcontroller
+tests/test_tg_controller_dispatch.py::TestTGController::test_request_for_wsgi_app_with_extension
+tests/test_tg_controller_dispatch.py::TestTGController::test_posting_to_mounted_app
+tests/test_tg_controller_dispatch.py::TestTGController::test_use_wsgi_app
+tests/test_tg_controller_dispatch.py::TestTGController::test_custom_content_type_replace_header
+tests/test_tg_controller_dispatch.py::TestTGController::test_response_type
+tests/test_tg_controller_dispatch.py::TestTGController::test_multi_value_kw
+tests/test_tg_controller_dispatch.py::TestTGController::test_before_controller
+tests/test_tg_controller_dispatch.py::TestTGController::test_new_before_controller
+tests/test_tg_controller_dispatch.py::TestTGController::test_visit_entry_point
+tests/test_tg_controller_dispatch.py::TestTGController::test_before_with_args
+tests/test_tg_controller_dispatch.py::TestTGController::test_before_controller_mounted_in_subpath
+tests/test_tg_controller_dispatch.py::TestTGController::test_empty_path_after_script_name_removal
+tests/test_tg_controller_dispatch.py::TestTGController::test_before_controller_without_script_name
+tests/test_tg_controller_dispatch.py::TestTGController::test_unicode_default_dispatch
+tests/test_tg_controller_dispatch.py::TestTGController::test_default_with_empty_second_arg
+tests/test_tg_controller_dispatch.py::TestTGController::test_default_with_args_a_b
+tests/test_tg_controller_dispatch.py::TestTGController::test_default_with_query_arg
+tests/test_tg_controller_dispatch.py::TestTGController::test_default_with_validator_fail
+tests/test_tg_controller_dispatch.py::TestTGController::test_default_with_validator_pass
+tests/test_tg_controller_dispatch.py::TestTGController::test_default_with_validator_pass2
+tests/test_tg_controller_dispatch.py::TestTGController::test_default_with_validator_fail2
+tests/test_tg_controller_dispatch.py::TestTGController::test_custom_content_type_in_controller
+tests/test_tg_controller_dispatch.py::TestTGController::test_custom_content_type_in_controller_charset
+tests/test_tg_controller_dispatch.py::TestTGController::test_custom_content_type_in_decorator
+tests/test_tg_controller_dispatch.py::TestTGController::test_removed_spurious_content_type
+tests/test_tg_controller_dispatch.py::TestTGController::test_optional_and_req_args
+tests/test_tg_controller_dispatch.py::TestTGController::test_optional_and_req_args_at_root
+tests/test_tg_controller_dispatch.py::TestTGController::test_no_args
+tests/test_tg_controller_dispatch.py::TestTGController::test_one_extra_arg
+tests/test_tg_controller_dispatch.py::TestTGController::test_two_extra_args
+tests/test_tg_controller_dispatch.py::TestTGController::test_three_extra_args
+tests/test_tg_controller_dispatch.py::TestTGController::test_extra_args_forces_default_lookup
+tests/test_tg_controller_dispatch.py::TestTGController::test_not_enough_args
+tests/test_tg_controller_dispatch.py::TestTGController::test_ticket_2412_with_ordered_arg
+tests/test_tg_controller_dispatch.py::TestTGController::test_ticket_2412_with_named_arg
+tests/test_tg_controller_dispatch.py::TestTGController::test_ticket_2351_bad_content_type
+tests/test_tg_controller_dispatch.py::TestTGController::test_embedded_lookup_with_index_first
+tests/test_tg_controller_dispatch.py::TestTGController::test_embedded_lookup_with_index_second
+tests/test_tg_controller_dispatch.py::TestTGController::test_embedded_lookup_with_index_helper
+tests/test_tg_controller_dispatch.py::TestTGController::test_embedded_lookup_with_index_method
+tests/test_tg_controller_dispatch.py::TestTGController::test_self_calling_lookup_simple_index
+tests/test_tg_controller_dispatch.py::TestTGController::test_self_calling_lookup_method
+tests/test_tg_controller_dispatch.py::TestTGController::test_self_calling_lookup_multiple_calls_method
+tests/test_tg_controller_dispatch.py::TestTGController::test_dispatch_state
+tests/test_tg_controller_dispatch.py::TestTGController::test_response_type_json
+tests/test_tg_controller_dispatch.py::TestTGController::test_response_type_html
+tests/test_tg_controller_dispatch.py::TestTGController::test_extensions_single
+tests/test_tg_controller_dispatch.py::TestTGController::test_extensions_missing
+tests/test_tg_controller_dispatch.py::TestTGController::test_extensions_two
+tests/test_tg_controller_dispatch.py::TestTGController::test_extensions_three
+tests/test_tg_controller_dispatch.py::TestTGController::test_controller_url
+tests/test_tg_controller_dispatch.py::TestTGController::test_responded_response
+tests/test_tg_controller_dispatch.py::TestNestedWSGIAppWithoutSeekable::test_missing_body_seekable_trapped
+tests/test_util.py::test_get_partial_dict
+tests/test_util.py::test_im_class
+tests/test_util.py::TestUrlMethod::test_url_unicode
+tests/test_util.py::TestUrlMethod::test_url_unicode_nonascii
+tests/test_util.py::TestUrlMethod::test_url_nonstring
+tests/test_util.py::TestUrlMethod::test_url_bytes
+tests/test_util.py::TestUrlMethod::test_url_object
+tests/test_util.py::TestUrlMethod::test_url_object_unicodeerror
+tests/test_util.py::TestUrlMethod::test_url_object_exception
+tests/test_util.py::TestUrlMethod::test_url_https
+tests/test_util.py::TestBunch::test_add_entry
+tests/test_util.py::TestBunch::test_del_entry
+tests/test_util.py::TestBunch::test_del_entry_fail
+tests/test_util.py::TestDottedNameFinder::test_non_python_package
+tests/test_util.py::TestDottedNameFinder::test_local_file
+tests/test_util.py::TestDottedNameFinder::test_local_file_utility_method
+tests/test_util.py::TestDottedNameFinder::test_local_file_returns_absolute_path
+tests/test_util.py::TestDottedNameFinder::test_load_from_zipped_egg
+tests/test_util.py::TestDottedNameFinder::test_py38_support
+tests/test_util.py::TestDottedNameFinder::test_filenotfound
+tests/test_util.py::TestLazyString::test_lazy_string_to_str
+tests/test_util.py::TestLazyString::test_lazy_string_to_mod
+tests/test_util.py::TestLazyString::test_lazy_string_format
+tests/test_util.py::TestLazyString::test_lazy_string_with_genshi
+tests/test_util.py::TestAttribSafeContextObj::test_attribute_default_value
+tests/test_util.py::test_tmpl_context_long_entry
+tests/test_util.py::TestDatesUtils::test_get_fixed_timezone_seconds
+tests/test_util.py::TestDatesUtils::test_get_fixed_timezone_minutes
+tests/test_util.py::TestDatesUtils::test_get_fixed_timezone_hours
+tests/test_util.py::TestDatesUtils::test_get_fixed_timezone_seconds_td
+tests/test_util.py::TestDatesUtils::test_get_fixed_timezone_minutes_td
+tests/test_util.py::TestDatesUtils::test_get_fixed_timezone_hours_td
+tests/test_util.py::TestDatesUtils::test_get_fixed_timezone_usage
+tests/test_util.py::TestDatesUtils::test_get_fixed_timezone_name
+tests/test_util.py::TestDatesUtils::test_get_fixed_timezone_unknowndst
+tests/test_util.py::TestDatesUtils::test_parse_datetime_tz
+tests/test_util.py::TestDatesUtils::test_parse_datetime_utc
+tests/test_util.py::TestDatesUtils::test_parse_datetime_negativetz
+tests/test_util.py::TestDatesUtils::test_parse_datetime_invalid_format
+tests/test_util.py::TestHtmlUtils::test_script_json_encode
+tests/test_util.py::TestHtmlUtils::test_script_json_encode_array
+tests/test_util.py::TestFilesUtils::test_safe_filename
+tests/test_util.py::TestWebTestUtilities::test_test_context
+tests/test_util.py::TestWebTestUtilities::test_test_context_broken_app
+tests/test_util.py::TestMiscUtils::test_callable_name
+tests/test_util.py::TestMiscUtils::test_unless
+tests/test_util.py::TestMiscUtils::test_unless_sqla
+tests/test_validation.py::TestTGController::test_basic_validation_and_jsonification
+tests/test_validation.py::TestTGController::test_validation_other_error_handler
+tests/test_validation.py::TestTGController::test_validator_without_columns
+tests/test_validation.py::TestTGController::test_for_other_params_after_validation
+tests/test_validation.py::TestTGController::test_validation_shadowed_by_defaults
+tests/test_validation.py::TestTGController::test_optional_shadowed_by_defaults
+tests/test_validation.py::TestTGController::test_validation_fails_with_no_error_handler
+tests/test_validation.py::TestTGController::test_two_validators_errors
+tests/test_validation.py::TestTGController::test_validation_errors
+tests/test_validation.py::TestTGController::test_controller_based_validator
+tests/test_validation.py::TestTGController::test_hook_after_validation_error
+tests/test_validation.py::TestTGController::test_validation_error_has_message
+tests/test_validation.py::TestTGController::test_validate_partial
+tests/test_validation.py::TestTGController::test_validate_unexposed
+tests/test_validation.py::TestTGController::test_validate_unexposed_dict_error_handler
+tests/test_validation.py::TestTGController::test_validate_function
+tests/test_validation.py::TestTGController::test_validate_callable
+tests/test_validation.py::TestTGController::test_validate_multi
+tests/test_validation.py::TestTGController::test_validate_hooked
+tests/test_validation.py::TestTGController::test_manually_handle_validation
+tests/test_validation.py::TestTGController::test_abort_error_handler
+tests/test_validation.py::TestTGController::test_json_error_handler
+tests/test_validation.py::TestTGController::test_json_error_handler_complex_type
+tests/test_validation.py::TestTGController::test_throw_way_validation_intent
+tests/test_validation.py::TestTGController::test_passthrough_validation
+tests/test_validation.py::TestTGController::test_type_hint_validation
+tests/test_validation.py::TestTGController::test_type_hint_validation_optional_missing
+tests/test_validation.py::TestTGController::test_type_hint_validation_invalid_type
+tests/test_validation.py::TestTGController::test_type_hint_validation_with_error_handler
+tests/test_validation.py::TestTGController::test_type_hint_validation_with_error_handler_fail
+tests/test_validation.py::TestTGController::test_type_hint_optional_validation
+tests/test_validation.py::TestTGController::test_type_hint_optional_validation_with_value
+tests/test_validation.py::TestTGController::test_convert_validation
+tests/test_validation.py::TestTGController::test_convert_validation_fail
+tests/test_validation.py::TestTGController::test_convert_validation_missing
+tests/test_validation.py::TestTGController::test_convert_validation_optional
+tests/test_validation.py::TestTGController::test_validation_errors_unicode
+tests/test_validation.py::TestTGController::test_validation_errors_lazy_unicode
+tests/test_validation.py::TestTGController::test_requirevalue_validation
+tests/test_validation.py::TestTGController::test_convert_default_none_missing
+tests/test_validation.py::TestTGController::test_convert_default_none_empty
+tests/test_validation.py::TestTGController::test_convert_default_none_with_value
+tests/test_validation.py::TestTGController::test_convert_default_none_invalid
+tests/test_validation.py::TestTGController::test_convert_no_default_required_missing
+tests/test_validation.py::TestTGController::test_convert_no_default_required_empty
+tests/test_validation.py::TestTGController::test_convert_no_default_required_with_value
+tests/test_validation.py::TestTGController::test_convert_no_default_required_invalid
+tests/test_validation.py::TestChainValidation::test_no_chain_validation
+tests/test_validation.py::TestChainValidation::test_single_chain_validation
+tests/test_validation.py::TestChainValidation::test_double_chain_validation
+tests/test_validation.py::TestChainValidation::test_last_chain_validation
+tests/test_validation.py::TestValidationConfiguration::test_no_validation_function
+tests/test_validation.py::TestValidationConfiguration::test_custom_validation
+tests/test_validation.py::TestValidationConfiguration::test_custom_validation_error
+tests/test_validation.py::TestValidationRepresentations::test_convert_and_require_value_representations
+tests/test_validation.py::TestConvertDefaultBehavior::test_convert_no_default_missing_value
+tests/test_validation.py::TestConvertDefaultBehavior::test_convert_no_default_empty_string
+tests/test_validation.py::TestConvertDefaultBehavior::test_convert_no_default_valid_value
+tests/test_validation.py::TestConvertDefaultBehavior::test_convert_default_none_missing_value
+tests/test_validation.py::TestConvertDefaultBehavior::test_convert_default_none_empty_string
+tests/test_validation.py::TestConvertDefaultBehavior::test_convert_default_none_valid_value
+tests/test_validation.py::TestConvertDefaultBehavior::test_convert_default_zero_missing_value
+tests/test_validation.py::TestConvertDefaultBehavior::test_convert_default_zero_empty_string
+tests/test_validation.py::TestConvertDefaultBehavior::test_convert_default_string_missing_value
+
+=============================== warnings summary ===============================
+../venv/lib/python3.12/site-packages/webob/compat.py:5
+  /tmp/venv/lib/python3.12/site-packages/webob/compat.py:5: DeprecationWarning: 'cgi' is deprecated and slated for removal in Python 3.13
+    from cgi import parse_header
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.12-final-0 _______________
+
+Name                                             Stmts   Miss  Cover   Missing
+------------------------------------------------------------------------------
+tg/__init__.py                                      16      0   100%
+tg/appwrappers/__init__.py                           2      0   100%
+tg/appwrappers/auth.py                             156    156     0%   1-207
+tg/appwrappers/base.py                               8      2    75%   28, 33
+tg/appwrappers/caching.py                           22     22     0%   1-56
+tg/appwrappers/errorpage.py                         48     36    25%   31-62, 70, 73-126
+tg/appwrappers/i18n.py                              31     31     0%   1-78
+tg/appwrappers/identity.py                          43     43     0%   1-97
+tg/appwrappers/mingflush.py                         30     20    33%   24-51, 55, 58-68
+tg/appwrappers/session.py                           37     37     0%   1-87
+tg/appwrappers/transaction_manager.py               64     64     0%   1-112
+tg/caching.py                                       63     48    24%   39-43, 46-50, 104-148, 161-178
+tg/configuration/__init__.py                         3      0   100%
+tg/configuration/app_config.py                      79     58    27%   32-76, 94, 97-100, 103-105, 108-111, 114, 117-121, 124-127, 130-132, 135, 138, 141, 155-160, 176-191, 204-212
+tg/configuration/auth/__init__.py                    3      0   100%
+tg/configuration/auth/fastform.py                   79     62    22%   52-61, 65-108, 112-129, 133-134, 138-139, 142-143, 146-149, 152
+tg/configuration/auth/metadata.py                   21     10    52%   16, 19, 22, 28-29, 33-35, 46-47
+tg/configuration/auth/setup.py                      97     73    25%   43-44, 47-49, 58-60, 64-76, 100-109, 124-127, 145-160, 182-256
+tg/configuration/milestones.py                      45     22    51%   30, 42-43, 55-65, 69-72, 82-84, 89-91
+tg/configuration/mongo/__init__.py                   0      0   100%
+tg/configuration/sqla/__init__.py                    0      0   100%
+tg/configuration/sqla/balanced_session.py           47     32    32%   21-46, 49, 54-58, 61-62, 65, 69
+tg/configuration/tgconfig.py                        44     14    68%   29, 52, 55-58, 61, 64, 67, 70-73, 76
+tg/configuration/utils.py                          136     98    28%   24-28, 46-52, 85, 93, 103-105, 129-134, 151-173, 176, 179, 183, 191-203, 206-218, 221-249, 267-270, 273-274, 277-278, 281-285, 288-291, 294-302, 314-320
+tg/configurator/__init__.py                          5      0   100%
+tg/configurator/application.py                      55     36    35%   34-35, 47-67, 78-86, 98-99, 117-131, 135-137, 171-183, 191
+tg/configurator/base.py                            103     66    36%   34-37, 40-45, 49, 53-56, 73-75, 79-87, 105-113, 117, 124-144, 155-156, 170-178, 188, 200, 213, 222, 225, 228-230, 233-235, 238-241, 256, 259, 262
+tg/configurator/components/__init__.py               0      0   100%
+tg/configurator/components/app_globals.py           30     20    33%   36, 41, 45-70
+tg/configurator/components/auth.py                  58     43    26%   95, 103, 111, 114-123, 128-144, 156-201
+tg/configurator/components/caching.py               21     10    52%   30, 33, 36-43, 46, 49-50
+tg/configurator/components/debugger.py              21     10    52%   30, 33, 36, 39-48, 52-53
+tg/configurator/components/dispatch.py              35     20    43%   49-50, 53, 60, 63, 69, 74-80, 108-128, 132
+tg/configurator/components/error_pages.py           13      5    62%   24, 27, 30, 35-42
+tg/configurator/components/error_reporting.py       39     26    33%   56, 59, 62, 68-86, 89-117, 121-122
+tg/configurator/components/helpers.py               27     17    37%   31, 36, 46-63
+tg/configurator/components/i18n.py                  24     11    54%   36, 39, 42, 45-52, 55-58
+tg/configurator/components/mimetypes.py             13      6    54%   26, 29-35
+tg/configurator/components/ming.py                  68     51    25%   44, 47-52, 69, 76-83, 86-92, 96-112, 116-123, 126-135, 139-150
+tg/configurator/components/paths.py                 34     24    29%   40, 43, 49-80, 83-92
+tg/configurator/components/registry.py              16      4    75%   37, 40, 45, 49
+tg/configurator/components/rendering.py             62     44    29%   43-46, 49, 56, 69, 75-85, 94-98, 102-115, 120-142
+tg/configurator/components/seekable_request.py      15      7    53%   25, 28, 31, 34-38
+tg/configurator/components/session.py               20      9    55%   32, 35, 38-45, 48-49
+tg/configurator/components/slow_requests.py         37     26    30%   39, 45-66, 69-102, 106-107
+tg/configurator/components/sqlalchemy.py            66     50    24%   48, 53, 59-62, 67-69, 73-87, 90-92, 101-104, 107-116, 120-151
+tg/configurator/components/statics.py               20      9    55%   27, 30, 33, 39-40, 43-48
+tg/configurator/components/transactions.py          16      7    56%   27, 30, 33-42
+tg/configurator/components/validation.py            20     11    45%   25, 32, 38-43, 46-51, 55
+tg/configurator/fullstack.py                        33     15    55%   47-72
+tg/configurator/minimal.py                          22      9    59%   37-46
+tg/controllers/__init__.py                           7      0   100%
+tg/controllers/decoratedcontroller.py              163    126    23%   50-52, 81-158, 162-170, 194-208, 228-288, 305-339, 342-371
+tg/controllers/dispatcher.py                       109     89    18%   33-36, 52-93, 96-99, 106-122, 125-164, 168-170, 174-194
+tg/controllers/restcontroller.py                     9      1    89%   78
+tg/controllers/tgcontroller.py                       5      0   100%
+tg/controllers/util.py                              25     16    36%   16, 26-37, 44-49
+tg/controllers/wsgiappcontroller.py                 25     11    56%   32-50, 58
+tg/decorators/__init__.py                            4      0   100%
+tg/decorators/decoration.py                        128     57    55%   13-21, 74-79, 83, 130-178, 211, 227-274, 305, 311
+tg/decorators/decorators.py                        322    164    49%   200-232, 241-263, 275-285, 308-320, 427, 432-438, 503-537, 540-553, 559-563, 587-594, 618-625, 667-680, 684-699, 718-726, 729-739, 742-744, 816-832
+tg/exceptions.py                                    14      5    64%   17-21
+tg/flash.py                                         70     35    50%   117-131, 134, 137-140, 149-152, 155-160, 163, 175-185, 190, 195
+tg/i18n.py                                         135    107    21%   36-72, 79, 91, 112, 124, 135-165, 170-217, 231-233, 247-248, 260-276, 289-305, 316-322
+tg/jsonify.py                                       84     52    38%   70-71, 82-89, 92-123, 131-154, 159
+tg/predicates.py                                   135     75    44%   40, 43-54, 60, 75-87, 96-100, 110-115, 118, 127-128, 147-148, 151-155, 181-182, 212-220, 243-245, 268-270, 286-287, 307-309, 328-329, 346-347, 370-372, 390-391, 410-412
+tg/render.py                                        68     58    15%   14-23, 61-120, 174-209, 259-279
+tg/renderers/__init__.py                             0      0   100%
+tg/renderers/base.py                                 3      0   100%
+tg/renderers/genshi.py                             109     76    30%   97-134, 137-159, 170-174, 178-188, 200-235, 248-251, 254-259, 263
+tg/renderers/jinja.py                               71     71     0%   1-180
+tg/renderers/json.py                                38     22    42%   31, 36-43, 47-52, 56-69
+tg/renderers/kajiki.py                              50     50     0%   1-149
+tg/renderers/mako.py                               111    111     0%   1-332
+tg/request_local.py                                137     64    53%   28, 31-41, 46, 51-52, 57, 62, 72, 81, 86, 89, 102-122, 133-150, 155-163, 170, 178, 187, 190, 193, 196, 199, 202, 222, 233-238, 242, 246, 250
+tg/support/__init__.py                               7      2    71%   21, 24
+tg/support/converters.py                            39     32    18%   10-18, 22-25, 29-39, 43-49, 53-59
+tg/support/hooks.py                                 89     60    33%   28, 31-32, 35-43, 59-79, 88-97, 118-133, 148-162, 167-169, 172, 175-179, 184-186, 189, 192-199
+tg/support/middlewares.py                           54     37    31%   11, 14-16, 22-24, 29-30, 33-40, 43-48, 53-54, 57-64, 67-72
+tg/support/objectproxy.py                           40     21    48%   10-16, 29, 32, 35, 38, 41, 44, 47-50, 57, 60, 63, 66
+tg/support/paginate.py                             144    115    20%   27-32, 36, 41, 44, 47, 52, 55, 58, 62-66, 92-147, 336-389, 407-461, 475-504, 509, 512, 515
+tg/support/registry.py                             137     80    42%   20-21, 65, 92-93, 102-109, 116, 119-122, 126-127, 159, 163, 167-172, 182, 192-204, 209-212, 215-220, 240-242, 245-263, 266-275, 311, 319, 329, 332-334, 345
+tg/support/responses.py                             46     28    39%   25-29, 44-53, 100-102, 107-111, 114, 136-147
+tg/support/statics.py                              104     76    27%   17-18, 21, 24-27, 32, 41-58, 61, 64-67, 73-78, 104-119, 122-151, 159-161, 164-168, 171-186
+tg/support/url.py                                   46     27    41%   16-26, 36-39, 43-45, 49, 52, 55, 58, 61, 64, 67, 70, 73, 76, 91
+tg/templates/__init__.py                             0      0   100%
+tg/util/__init__.py                                  6      0   100%
+tg/util/bunch.py                                    27     14    48%   24-26, 29, 32, 40, 43-46, 51-54
+tg/util/dates.py                                    55     37    33%   19, 22, 25, 28, 41-44, 47, 50, 53, 56, 65-72, 83-101
+tg/util/decorators.py                                8      3    62%   9-11
+tg/util/files.py                                    62     48    23%   24, 58-118, 131-132, 167-188
+tg/util/html.py                                      6      2    67%   21-29
+tg/util/instance_method.py                          11      7    36%   2, 6, 10, 14-18
+tg/util/lazystring.py                               23      6    74%   16, 19, 22, 25, 28, 31
+tg/util/ming.py                                     16      7    56%   17, 22, 30-38
+tg/util/misc.py                                     16     13    19%   7-13, 31-38
+tg/util/sqlalchemy.py                               22     10    55%   28, 32, 36, 49-58
+tg/util/urls.py                                     28     23    18%   11-26, 30-37, 46, 51-57
+tg/util/webtest.py                                  56     38    32%   25-38, 48, 51-52, 55-62, 69-73, 76-77, 80, 87-88, 91-93, 96-104
+tg/validation.py                                   108     70    35%   21-24, 28-30, 34-36, 54-112, 123-126, 130, 135, 178-186, 189-194, 225, 228-230, 233, 237-249
+tg/wsgiapp.py                                      142    114    20%   42-77, 82-110, 119-177, 181-182, 198-222, 234-240, 244-254, 260-265, 277-288, 301-304
+------------------------------------------------------------------------------
+TOTAL                                             5061   3424    32%
+Coverage LCOV written to file coverage.lcov
+1030 tests collected in 14.00s
