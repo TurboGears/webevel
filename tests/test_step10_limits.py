@@ -129,6 +129,27 @@ async def test_asgi_peek_counts_whole_event(event_body, length):
             _assert_consumed(req)
 
 
+def test_wsgi_fill_leaves_tail_unread_after_unknown_length_overrun():
+    class LimitedRequest(Request):
+        MAX_BUFFERED_BODY_SIZE = 6
+
+    tail = b"pending tail"
+    # Leave room for a read to overshoot the cap without requiring a specific chunk size.
+    env = wsgi_environ(method="POST", body=b"x" * 1_048_576 + tail, input_terminated=True)
+    with env["wsgi.input"] as source:
+        req = LimitedRequest.from_wsgi(env)
+        try:
+            assert source.reads == 0
+            with pytest.raises(exc.HTTPRequestEntityTooLarge) as error:
+                req.body_io.fill()
+            assert error.value.status_code == 413
+            assert source.tell() > LimitedRequest.MAX_BUFFERED_BODY_SIZE
+            _assert_consumed(req)
+            assert source.read().endswith(tail)
+        finally:
+            req.close()
+
+
 @http_test
 async def test_asgi_fill_rejects_underdeclared_body_over_limit():
     async with _limited_request("asgi", [b"abc", b"defg", b"h"], TOTAL, length=6) as (req, reads):
