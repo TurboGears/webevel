@@ -1,6 +1,6 @@
 # webevel acceptance tests
 
-The [requirements](../REQUIREMENTS.md) define expected behavior. The library is still a stub and several existing tests describe an older API. A failing test is not permission to change the contract.
+The [requirements](../REQUIREMENTS.md) define expected behavior. The library is still a stub, so acceptance tests can fail on unimplemented behavior. A failing test is not permission to change the contract.
 
 The [coverage index](coverage.md) maps requirements to their evidence owners and links the per-case WebOb and Starlette inventories.
 
