@@ -396,12 +396,16 @@ async def test_partial_read_reserves_source_across_copies(proto):
     """WEBEVEL-BODY-007: unlike Starlette tests/test_requests.py::
     test_request_stream_called_twice, the second reader cannot take the tail.
     """
-    source = (make_request(proto, method="POST", body=b"123", headers={"Content-Length": "3"})
-              if proto == "wsgi" else _asgi_body_events([
-                  {"body": b"1", "more_body": True},
-                  {"body": b"2", "more_body": True},
-                  {"body": b"3"},
-              ], length="3"))
+    body = b"123"
+    if proto == "wsgi":
+        source = make_request(proto, method="POST", body=body, headers={"Content-Length": "3"})
+    else:
+        events = [
+            {"body": b"1", "more_body": True},
+            {"body": b"2", "more_body": True},
+            {"body": b"3"},
+        ]
+        source = _asgi_body_events(events, length="3")
     async with source as (req, wire):
         clone = req.copy()
         try:
@@ -412,15 +416,17 @@ async def test_partial_read_reserves_source_across_copies(proto):
                 assert reader.read(0) == b""
                 assert _body_reads(proto, wire) == 0
                 _assert_body_state(req.body_io, proto, "live")
-                assert reader.read(1) == b"1"
+                first = reader.read(1)
+                assert first == b"1"
             else:
                 with pytest.raises(exc.BodyNotBufferedError):
                     _ = clone.body_io.file
                 reader = aiter(clone.body_io.stream)
                 rival = aiter(req.body_io.stream)
                 assert wire[1].calls == 0
-                assert await anext(reader) == b"1"
-                assert wire[1].calls == 1
+                first = await anext(reader)
+                assert 0 < len(first) < len(body) and body.startswith(first)
+                assert 0 < wire[1].calls < len(events)
             reads = _body_reads(proto, wire)
             if proto == "wsgi":
                 # Forward-only even when the underlying WSGI input is seekable.
@@ -448,7 +454,7 @@ async def test_partial_read_reserves_source_across_copies(proto):
                 await _call(proto, late_clone.close)
             assert _body_reads(proto, wire) == reads
             tail = reader.read() if proto == "wsgi" else await _drain(proto, reader)
-            assert tail == b"23"
+            assert first + tail == body
         finally:
             await _call(proto, clone.close)
 

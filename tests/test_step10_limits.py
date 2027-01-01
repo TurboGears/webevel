@@ -6,6 +6,7 @@ Copyright © 2018 Encode OSS Ltd (BSD 3-Clause); reference/starlette/LICENSE.md.
 
 import inspect
 from contextlib import asynccontextmanager
+from io import RawIOBase
 
 import pytest
 
@@ -133,19 +134,38 @@ def test_wsgi_fill_leaves_tail_unread_after_unknown_length_overrun():
     class LimitedRequest(Request):
         MAX_BUFFERED_BODY_SIZE = 6
 
+    overrun = b"abcdef\n"
     tail = b"pending tail"
-    # Leave room for a read to overshoot the cap without requiring a specific chunk size.
-    env = wsgi_environ(method="POST", body=b"x" * 1_048_576 + tail, input_terminated=True)
-    with env["wsgi.input"] as source:
+    body = overrun + tail
+
+    class ShortReadInput(RawIOBase):
+        def __init__(self):
+            self.offset = 0
+            self.reads = 0
+
+        def readable(self):
+            return True
+
+        def readinto(self, buffer):
+            self.reads += 1
+            # Keep the tail pending at the cap crossing, even for large reads.
+            end = len(overrun) if self.offset < len(overrun) else len(body)
+            chunk = body[self.offset:min(end, self.offset + len(buffer))]
+            buffer[:len(chunk)] = chunk
+            self.offset += len(chunk)
+            return len(chunk)
+
+    env = wsgi_environ(method="POST", input_terminated=True)
+    source = env["wsgi.input"] = ShortReadInput()
+    with source:
         req = LimitedRequest.from_wsgi(env)
         try:
             assert source.reads == 0
             with pytest.raises(exc.HTTPRequestEntityTooLarge) as error:
                 req.body_io.fill()
             assert error.value.status_code == 413
-            assert source.tell() > LimitedRequest.MAX_BUFFERED_BODY_SIZE
             _assert_consumed(req)
-            assert source.read().endswith(tail)
+            assert source.read() == tail
         finally:
             req.close()
 
