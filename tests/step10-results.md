@@ -1,0 +1,74 @@
+# Step 10 run results
+
+Baseline: [`72cf7bb`](https://github.com/TurboGears/webevel/tree/72cf7bb), with **734** target nodes (**20 passed, 714 stub failures**) and **363** passing adapted reference nodes. The current [node index](coverage.md#step-10-body-uploads-limits-and-incoming-disconnects) adds evidence without changing the historical ledger. The [source map](step10-provenance.md) distinguishes shared assertions from intentional differences.
+
+## Reproduction
+
+Use the separate environments and clone verification in the [test README](README.md#how-to-run). These runs used Python **3.10.20** with pytest **8.4.2** on the target, and Python **3.12.3** with pytest **9.1.1**, WebOb **1.8.11** and Starlette **1.11.2** for references. Both clean reference clones matched the README's exact revisions. The isolated target import resolved to the installed `lib/python3.10/site-packages/webevel/__init__.py`; neither reference package was installed there.
+
+From the webevel checkout, in Bash:
+
+```sh
+focus=(tests/test_step10_{body,limits,uploads}.py
+       tests/test_request_body_params.py::test_blank_framing_matches_wsgi
+       tests/test_request_body_params.py::test_json_body)
+"$local_env/bin/python" -m pytest -q --tb=short tests/test_step10_{body,limits}.py \
+    -k 'test_shared_webob_buffered_copy or test_oversized_declaration_respects_total_cap_setting or test_multipart_field_limit_precedes_utf8_decoding'
+"$refs/env/bin/python" -m pytest -q tests/test_step10_uploads.py --upstream -k test_shared_webob_multipart_fields
+"$local_env/bin/python" -m pytest --collect-only -q "${focus[@]}"
+"$local_env/bin/python" -m pytest -q --tb=short "${focus[@]}"
+"$local_env/bin/python" -m pytest -q tests/test_http_harness.py
+"$local_env/bin/python" -m pytest --collect-only -q tests
+"$local_env/bin/python" -m pytest -q --tb=short tests
+"$refs/env/bin/python" -m pytest -q "${focus[@]}" --upstream -k test_shared_
+"$refs/env/bin/python" -m pytest -q tests --upstream -k test_shared_
+```
+
+| Run | Result | Exit |
+| --- | --- | ---: |
+| Buffered copy and limit precedence target | **11 failed, 116 deselected**, all at request construction stubs. | 1 |
+| Shared WebOb multipart | **8 passed, 31 deselected** (one WebOb deprecation warning). | 0 |
+| Focused target collection | **173**: 51 body, 76 limits, 39 uploads, seven framing/JSON cases (four retain baseline IDs). | 0 |
+| Focused target | **173 failed**, all at the missing public API or stubs. | 1 |
+| Independent HTTP harness | **20 passed**. | 0 |
+| Full default collection | **903**: all 734 baseline IDs retained, 169 new (166 in the three new modules plus three `blank()` framing variants). | 0 |
+| Full default target | **20 passed, 883 failed**. No collection or fixture errors, skips or xfails. | 1 |
+| Focused adapted references | **35 passed, 138 deselected** (21 WebOb, 14 Starlette; one WebOb deprecation warning). | 0 |
+| Combined adapted references | **398 passed, 505 deselected** (51 WebOb deprecation warnings). | 0 |
+
+The current coverage index expands to 178 distinct collected IDs: all 173 focused nodes plus five previously indexed replay, live-stream and ASGI framing nodes.
+
+The original source checks were rerun with the installed releases from outside both clones. The WebOb selector includes the unadapted `test_body_file_seekable_input_is_seekable` (wrapper identity); the Starlette run includes the original second-reader case so the divergence has a checked baseline. Passing originals are not webevel coverage.
+
+```sh
+(cd "$refs" && env/bin/python -I -m pytest --import-mode=append --noconftest -q \
+    webob/tests/test_request.py \
+    -k 'test_body_file_getter_unreadable or test_body_getter or test_text_body or test_body_file_seekable_input_not_seekable or test_body_property or test_body_file_noseek or test_set_body or test_body_file_seekable or test_copy_body or test_broken_seek or test_POST_multipart or test_multipart_with_charset or test_none_field_name')
+(cd "$refs" && env/bin/python -I -m pytest --import-mode=append -q \
+    starlette/tests/test_requests.py starlette/tests/test_formparsers.py \
+    -k 'test_request_body or test_request_stream or test_request_disconnect or test_chunked_encoding or test_request_rcv or test_max_fields_is_customizable_high')
+```
+
+- **WebOb:** 17 passed, 368 deselected, one `cgi` deprecation warning.
+- **Starlette:** 24 passed (12 on each of asyncio and Trio), 192 deselected.
+
+## First target blocker
+
+Each row counts the first observed failure per node, not behavior after that blocker is implemented. Full counts group the pytest JUnit failure tracebacks; the baseline/new split uses the collected node IDs, so extended baseline cases remain in the baseline column.
+
+| First missing API or stub | Baseline IDs | New IDs | Full | Focused |
+| --- | ---: | ---: | ---: | ---: |
+| `Request.from_wsgi()` raises `NotImplementedError` | 290 | 78 | 368 | 79 |
+| `Request.from_asgi()` returns a coroutine, rejected by the ordinary sync guard | 301 | 38 | 339 | 39 |
+| Subclass `Request.from_asgi()` returns a coroutine, rejected by a sync guard | 4 | 40 | 44 | 40 |
+| `Request.blank()` raises `NotImplementedError` | 28 | 6 | 34 | 8 |
+| `Response()` raises `NotImplementedError` | 73 | 6 | 79 | 6 |
+| HTTP exception construction raises `NotImplementedError` | 12 | 0 | 12 | 0 |
+| `HTTPMovedPermanently` missing | 1 | 0 | 1 | 0 |
+| `BodyIO`, `MultiDict`, `REQUEST_STATE` or `BodyNotBufferedError` import missing | 5 | 0 | 5 | 0 |
+| `Request.MAX_BUFFERED_BODY_SIZE` missing | 0 | 1 | 1 | 1 |
+| **Total failures** | **714** | **169** | **883** | **173** |
+
+For the focused selection, framing and the shared synthetic body hit `Request.blank()`; producer replacement hits `Response()`. The limit-default case hits the missing class attribute; other limit nodes hit the WSGI factory or limited-subclass ASGI guard. All remaining focused nodes hit the factory for the target adapter. The staged implementation still has to exercise the assertions beyond those first blockers.
+
+Public coverage does not verify physical storage, executor ordering, backing-store sharing or the removal of an incomplete destination after a mid-write error. The materialization cases verify success, collision handling and cleanup after parse failure. The [review gates](coverage.md#integration-and-review-evidence) for 17 and 19 remain pending. Generic response/error/emission coverage and TG integration remain separate gates.
