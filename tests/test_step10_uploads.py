@@ -275,6 +275,8 @@ async def test_drop_and_copy_close_keep_other_upload_views_alive(proto):
             assert not wire["wsgi.input"].closed
         else:
             assert await req.close() is None
+        with pytest.raises(Exception):
+            _ = remaining.body
         for cursor in (original_file, orphan_file):
             with pytest.raises(Exception):
                 cursor.read(1)
