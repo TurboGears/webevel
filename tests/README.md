@@ -2,9 +2,11 @@
 
 The [requirements](../REQUIREMENTS.md) define expected behavior. The library is still a stub and several existing tests describe an older API. A failing test is not permission to change the contract.
 
+The [coverage index](coverage.md) maps requirements to their evidence owners and links the per-case WebOb and Starlette inventories.
+
 ## Upstream black-box tests
 
-Reuse as many applicable WebOb 1.8.11 and Starlette test cases as possible. Select individual tests, not entire files. Keep the upstream test name and source path traceable.
+Reuse as many applicable WebOb 1.8.11 and Starlette 1.11.2 cases as possible. Select individual tests, not entire files. Keep the upstream test name and source path traceable, and preserve the upstream license and attribution when adapting source.
 
 - Use only public APIs and observable results, including WSGI output and ASGI messages. Exclude cases that depend on private state, internal call order or monkeypatching, including through fixtures.
 - Preserve inputs and expected behavior. Adapt setup and calls to webevel's public API. Run the same assertions against the reference library and webevel where the contracts match.
@@ -13,11 +15,7 @@ Reuse as many applicable WebOb 1.8.11 and Starlette test cases as possible. Sele
 
 The [TG integration gate](../TURBOGEARS_CHANGES.md#acceptance-gate) runs separately and restricts what compatibility middleware may change.
 
-### Planned reference runs
-
-Keep the default webevel suite runnable with pytest alone on Python 3.10. Run the same eligible public examples against WebOb 1.8.11 and Starlette 1.11.2 separately on Python 3.12. Record the command, pinned test dependencies and upstream path and case name alongside the webevel case. Do not silently skip a missing reference. Starlette 1.11.2 requires Python 3.11 or later.
-
-The 21 files under `reference/` are candidates, not an exact release snapshot. All nine WebOb files and Starlette's `test_responses.py` and `test_staticfiles.py` differ from those tags. Verify reused cases against the release, including fixture setup. For example, an oversized suffix range must follow [WEBEVEL-HEADER-005](../REQUIREMENTS.md#webevel-header-005), not the vendored unsatisfiable-range expectation.
+The 21 files under `reference/` are candidates, not a release snapshot. The inventories record the checked-in revision and the release used for comparison, not an inferred upstream origin. Verify reused cases against the pin, including fixture setup. For example, an oversized suffix range must follow [WEBEVEL-HEADER-005](../REQUIREMENTS.md#webevel-header-005), not the upstream unsatisfiable-range expectation.
 
 ## In-process client
 
@@ -27,11 +25,56 @@ Submit a mounted URL with repeated query parameters, a custom method, headers an
 
 ## How to run
 
-```
-python -m pytest tests            # from the webevel/ project root
+### webevel only (Python 3.10)
+
+From the project root, in a shell with `python3.10` and `venv` available:
+
+```sh
+local_env=$(mktemp -d)
+python3.10 -m venv "$local_env"
+"$local_env/bin/python" -m pip install . pytest==8.4.2
+(cd "$local_env" && ./bin/python -c 'from importlib.util import find_spec; import webevel; assert find_spec("webob") is None and find_spec("starlette") is None; print(webevel.__file__)')
+"$local_env/bin/python" -m pytest --collect-only -q tests
+"$local_env/bin/python" -m pytest -q tests
 ```
 
-`test_*.py` contains executable tests. `conftest.py` supplies the `proto` fixture and in-process WSGI/ASGI helpers. `reference/` holds upstream source files, ignored by pytest. A reference file is not executable webevel coverage.
+The import from outside the checkout checks the installed package; the test commands run the acceptance suite from the checkout. `conftest.py` provides the `proto` fixture and in-process WSGI/ASGI helpers. Pytest ignores `tests/reference/`. At the step 06 starting revision, all 134 cases collect; the run is red because of product stubs and legacy test or harness calls. Step 08 owns the legacy suite reconciliation.
+
+### Upstream baselines (Python 3.12)
+
+Use a separate, clean environment. Python 3.12 meets Starlette's Python 3.11 minimum and still provides WebOb's `cgi` import, removed in Python 3.13. Install the two releases and the tools for the selected nodes: pytest, AnyIO (pytest plugin), Trio (second async backend), HTTPX2 (Starlette test client), and python-multipart (imported by Starlette's response test module).
+
+```sh
+refs=$(mktemp -d)
+python3.12 -m venv "$refs/env"
+"$refs/env/bin/python" -m pip install WebOb==1.8.11 Starlette==1.11.2 \
+    pytest==9.1.1 anyio==4.15.1 trio==0.34.0 httpx2==2.16.0 python-multipart==0.0.32
+"$refs/env/bin/python" -c 'from importlib.metadata import version; assert (version("WebOb"), version("Starlette")) == ("1.8.11", "1.11.2")'
+
+git clone --depth 1 --branch 1.8.11 https://github.com/Pylons/webob.git "$refs/webob"
+git clone --depth 1 --branch 1.11.2 https://github.com/Kludex/starlette.git "$refs/starlette"
+test "$(git -C "$refs/webob" rev-parse HEAD)" = ebf7054032ae2fb93c51c5fd3fc0adb24cc29af3
+test "$(git -C "$refs/starlette" rev-parse HEAD)" = 2d1424657ace407f5cba93d9678584a42936ea5b
+```
+
+If installation or either revision check fails, stop before running the baselines. Run these separate entrypoints from outside either clone. `--import-mode=append` keeps the installed releases ahead of the source clones. WebOb's selected tests need no fixtures from `conftest.py`, which patches the standard-library WSGI handler on import. Starlette's selected tests need its `test_client_factory` fixture; do not install BlockBuster, its optional development tool that patches blocking calls.
+
+```sh
+# WebOb: host port, suffix range and unsatisfiable range baseline
+(cd "$refs" && env/bin/python -I -m pytest --import-mode=append --noconftest -q \
+    webob/tests/test_request.py::TestBaseRequest::test_host_port_w_http_host_and_oddball_port \
+    webob/tests/test_byterange.py::test_range_for_length_end_is_none_negative_start \
+    webob/tests/test_byterange.py::test_not_satisfiable)
+
+# Starlette: query, body, streaming iterator and WebSocket round trip
+(cd "$refs" && env/bin/python -I -m pytest --import-mode=append -q \
+    starlette/tests/test_requests.py::test_request_query_params \
+    starlette/tests/test_requests.py::test_request_body \
+    starlette/tests/test_responses.py::test_streaming_response_custom_iterator \
+    starlette/tests/test_websockets.py::test_websocket_send_and_receive_text)
+```
+
+These are upstream baseline checks, not webevel coverage. To rerun an upstream case eligible as written, replace the node IDs in the matching command with the source nodes from the inventory. Steps 08–12 will record exact webevel node IDs and commands as cases land. Run the eligible shared examples against both sides with the same assertions, using opt-in reference entrypoints outside default collection. Missing reference dependencies must fail a requested comparison, not skip it. Intentional differences get a direct webevel assertion and a requirement link, not a parity assertion.
 
 ## Applying the contract to the suite
 
