@@ -1,8 +1,7 @@
-"""HTTP exceptions are Responses (WebOb semantics): raise or return, both protocols."""
+"""HTTP exceptions are Responses: raise or return, on both protocols."""
 import pytest
-from conftest import emit_response, make_request
-from webevel import Response
-from webevel import exc
+from conftest import assert_asgi_start, emit_response, http_test, logical_response
+from webevel import Response, exc
 
 
 def test_exception_is_a_response():
@@ -12,29 +11,39 @@ def test_exception_is_a_response():
     assert e.status_int == 404
 
 
-def test_exception_emits_on_both_protocols(proto):
-    _, ctx = make_request(proto)
-    out = emit_response(ctx, exc.HTTPNotFound())
-    assert out["status_code"] == 404
-    assert out["body"]  # an error body is present
+@http_test
+async def test_exception_emits_on_both_protocols(proto):
+    raw = await emit_response(proto, exc.HTTPNotFound())
+    status, headers, body = logical_response(proto, raw)
+    assert status == 404
+    assert ("content-type", "text/plain; charset=UTF-8") in headers
+    assert body == b"404 Not Found"
 
 
-def test_redirect_carries_location(proto):
-    _, ctx = make_request(proto)
-    resp = exc.HTTPFound(location="/new")
-    assert resp.status_code == 302
-    assert resp.location == "/new"
-    out = emit_response(ctx, resp)
-    assert out["status_code"] == 302
-    assert ("location", "/new") in [(k.lower(), v) for k, v in out["headers"]]
+@http_test
+async def test_redirect_carries_location(proto):
+    response = exc.HTTPFound(location="/new")
+    assert response.status_code == 302
+    assert response.location == "/new"
+    out = await emit_response(proto, response)
+    if proto == "wsgi":
+        [(status, headers)], _ = out
+        assert status == "302 Found"
+        assert ("location", "/new") in [(name.lower(), value) for name, value in headers]
+    else:
+        start = out[0]
+        assert_asgi_start(start)
+        assert start["status"] == 302
+        assert (b"location", b"/new") in start["headers"]
 
 
-def test_exception_can_be_raised_and_caught(proto):
-    _, ctx = make_request(proto)
-    with pytest.raises(exc.HTTPForbidden) as err:
+@http_test
+async def test_exception_can_be_raised_and_caught(proto):
+    with pytest.raises(exc.HTTPException) as err:
         raise exc.HTTPForbidden()
-    out = emit_response(ctx, err.value)
-    assert out["status_code"] == 403
+    assert isinstance(err.value, exc.HTTPForbidden)
+    status, _, _ = logical_response(proto, await emit_response(proto, err.value))
+    assert status == 403
 
 
 def test_common_status_exceptions_exist():
@@ -55,20 +64,20 @@ def test_redirect_status_class_family():
         assert e.location == "/x"
 
 
-def test_exception_with_custom_headers_and_detail(proto):
-    _, ctx = make_request(proto)
-    e = exc.HTTPNotFound(detail="gone fishing", headers={"X-Error": "yes"})
-    out = emit_response(ctx, e)
-    assert out["status_code"] == 404
-    assert ("x-error", "yes") in [(k.lower(), v) for k, v in out["headers"]]
-    assert b"gone fishing" in out["body"]
+@http_test
+async def test_exception_with_custom_headers_and_detail(proto):
+    response = exc.HTTPNotFound(detail="gone fishing", headers={"X-Error": "yes"})
+    status, headers, body = logical_response(proto, await emit_response(proto, response))
+    assert status == 404
+    assert ("x-error", "yes") in headers
+    assert body == b"404 Not Found\ngone fishing"
 
 
 def test_non_standard_status_code():
     e = exc.HTTPException(status_code=499, detail="custom")
     assert e.status_code == 499
-    assert b"custom" in e.body
+    assert e.body == b"499 Unknown Client Error\ncustom"
 
 
-def test_default_exception_body_mentions_reason():
-    assert b"Not Found" in exc.HTTPNotFound().body
+def test_default_exception_body_is_status_line():
+    assert exc.HTTPNotFound().body == b"404 Not Found"

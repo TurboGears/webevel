@@ -1,4 +1,6 @@
 """Response object public API (WebOb naming) — protocol-independent construction."""
+from http.cookies import SimpleCookie
+
 from webevel import Response
 
 
@@ -6,7 +8,7 @@ def test_status_variants():
     r = Response(body="x", status=201)
     assert r.status_code == 201
     assert r.status_int == 201
-    assert r.status.startswith("201")
+    assert r.status == "201 Created"
 
 
 def test_default_status_is_200():
@@ -18,16 +20,16 @@ def test_default_status_is_200():
 def test_headerlist_and_headers():
     r = Response(body="x", content_type="text/plain", headers=[("X-A", "1")])
     lowered = [(k.lower(), v) for k, v in r.headerlist]
-    assert ("content-type", "text/plain") in lowered
+    assert ("content-type", "text/plain; charset=UTF-8") in lowered
     assert ("x-a", "1") in lowered
     assert r.headers["x-a"] == "1"
     assert r.content_type == "text/plain"
 
 
-def test_body_app_iter_text():
+def test_body_stream_and_text():
     r = Response(body="hello", content_type="text/plain")
     assert r.body == b"hello"
-    assert b"".join(r.app_iter) == b"hello"
+    assert b"".join(r.body_io.stream) == b"hello"
     assert r.text == "hello"
 
 
@@ -38,7 +40,8 @@ def test_body_accepts_bytes():
 
 def test_content_length_reflects_body():
     r = Response(body="hello")
-    assert int(r.content_length) == 5
+    assert type(r.content_length) is int
+    assert r.content_length == 5
 
 
 def test_json_body_roundtrip():
@@ -75,6 +78,7 @@ def test_location():
 def test_etag_settable():
     r = Response(body="x")
     r.etag = '"abc123"'
+    assert r.etag == "abc123"
     assert r.headers["etag"] == '"abc123"'
 
 
@@ -108,7 +112,7 @@ def test_invalid_status_raises_value_error():
 def test_unknown_status_code_gets_generic_reason():
     r = Response(body="x", status=599)
     assert r.status_code == 599
-    assert r.status.startswith("599")
+    assert r.status == "599 Unknown Server Error"
 
 
 def test_headerlist_setter_replaces_headers():
@@ -138,9 +142,10 @@ def test_md5_etag_is_deterministic():
     assert r1.etag != r3.etag
 
 
-def test_app_iter_accepts_chunk_list():
-    r = Response(app_iter=[b"a", b"b", b"c"], content_type="text/plain")
-    assert b"".join(r.app_iter) == b"abc"
+def test_body_stream_accepts_chunk_list():
+    r = Response(content_type="text/plain")
+    r.body_io.stream = [b"a", b"b", b"c"]
+    assert b"".join(r.body_io.stream) == b"abc"
     assert r.body == b"abc"
 
 
@@ -154,18 +159,19 @@ def test_set_cookie_with_options():
     r.set_cookie("sess", "abc", path="/", max_age=60, httponly=True,
                  secure=True, samesite="lax")
     cookie = [v for k, v in r.headerlist if k.lower() == "set-cookie"][0]
-    assert "sess=abc" in cookie
-    assert "Path=/" in cookie
-    assert "Max-Age=60" in cookie
-    assert "HttpOnly" in cookie
-    assert "Secure" in cookie
-    assert "SameSite=lax" in cookie
+    morsel = SimpleCookie(cookie)["sess"]
+    assert morsel.value == "abc"
+    assert morsel["path"] == "/"
+    assert morsel["max-age"] == "60"
+    assert morsel["httponly"] is True
+    assert morsel["secure"] is True
+    assert morsel["samesite"] == "lax"
 
 
 def test_default_content_type_is_set():
     r = Response(body="hello")
-    assert r.content_type
-    assert any(k.lower() == "content-type" for k, _ in r.headerlist)
+    assert r.content_type == "text/html"
+    assert ("content-type", "text/html; charset=UTF-8") in [(k.lower(), v) for k, v in r.headerlist]
 
 
 def test_text_setter_encodes_body_with_charset():

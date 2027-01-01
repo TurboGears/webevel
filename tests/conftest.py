@@ -1,166 +1,233 @@
-"""Dual-protocol test harness.
-
-Every test builds a webevel.Request through a WSGI environ (sync API) or an
-ASGI scope/receive/send (async API) — parametrized by the ``proto`` fixture —
-and emits a webevel.Response back through the same protocol.
-
-The harness defines the webevel API the acceptance suite expects:
-
-  req = Request.from_wsgi(environ)                 # sync
-  req = await Request.from_asgi(scope, receive, send)  # async, drains body
-  resp(environ, start_response)                    # sync WSGI emission
-  await resp.asgi(scope, receive, send)            # async ASGI emission
-"""
+"""In-process HTTP inputs and raw wire capture for the acceptance tests."""
 import asyncio
+import inspect
 import io
+from contextlib import asynccontextmanager
+from functools import wraps
+from itertools import islice
 
 import pytest
 
-from webevel import Request, Response  # noqa: F401  (harness contract)
-
-
-def _normalize_headers(headers):
-    """Accept a dict or a list of (name, value) tuples; return list of tuples."""
-    if headers is None:
-        return []
-    if isinstance(headers, dict):
-        return list(headers.items())
-    return list(headers)
+from webevel import Request
 
 
 def wsgi_environ(method="GET", path="/", query_string="", body=b"", headers=None,
-                 scheme="http", server_name="localhost", server_port="80",
-                 remote_addr="127.0.0.1", script_name=""):
+                 scheme="http", server_name="localhost", server_port=80,
+                 remote_addr="127.0.0.1", script_name="", http_version="1.1",
+                 input_terminated=False):
     env = {
         "REQUEST_METHOD": method,
-        "SCRIPT_NAME": script_name,
-        "PATH_INFO": path,
+        "SCRIPT_NAME": script_name.encode("utf-8").decode("latin-1"),
+        "PATH_INFO": path.encode("utf-8").decode("latin-1"),
         "QUERY_STRING": query_string,
         "SERVER_NAME": server_name,
-        "SERVER_PORT": server_port,
-        "SERVER_PROTOCOL": "HTTP/1.1",
+        "SERVER_PORT": str(server_port),
+        "SERVER_PROTOCOL": f"HTTP/{http_version}",
         "REMOTE_ADDR": remote_addr,
         "wsgi.version": (1, 0),
         "wsgi.url_scheme": scheme,
-        "wsgi.input": io.BytesIO(body),
+        "wsgi.input": _ObservedInput(body),
         "wsgi.errors": io.StringIO(),
         "wsgi.multithread": False,
         "wsgi.multiprocess": False,
         "wsgi.run_once": False,
     }
-    if body:
-        env["CONTENT_LENGTH"] = str(len(body))
-    merged = {}
-    for name, value in _normalize_headers(headers):
-        lname = name.lower()
-        if lname == "content-type":
-            env["CONTENT_TYPE"] = value
-        elif lname == "content-length":
-            env["CONTENT_LENGTH"] = value
-        else:
-            key = "HTTP_" + name.upper().replace("-", "_")
-            # WSGI environ cannot hold duplicate keys; join with ", " (HTTP-equivalent)
-            merged[key] = value if key not in merged else merged[key] + ", " + value
-    env.update(merged)
+    if input_terminated:
+        env["wsgi.input_terminated"] = True
+    for name, value in _header_pairs(headers):
+        key = name.upper().replace("-", "_")
+        if key not in ("CONTENT_TYPE", "CONTENT_LENGTH"):
+            key = f"HTTP_{key}"
+        # Split Cookie fields use a semicolon when flattened for WSGI.
+        separator = "; " if key == "HTTP_COOKIE" else ", "
+        env[key] = f"{env[key]}{separator}{value}" if key in env else value
     return env
 
 
-def asgi_http_scope(method="GET", path="/", query_string="", body=b"", headers=None,
-                    scheme="http", root_path="", body_chunks=None):
-    raw_headers = [
-        (k.lower().encode("latin-1"), v.encode("latin-1"))
-        for k, v in _normalize_headers(headers)
-    ]
-    if isinstance(query_string, str):
-        query_string = query_string.encode("latin-1")
+def asgi_http_scope(method="GET", path="/", query_string="", headers=None,
+                    scheme="http", server_name="localhost", server_port=80,
+                    remote_addr="127.0.0.1", remote_port=54321, script_name="",
+                    http_version="1.1", raw_path=None):
     scope = {
         "type": "http",
         "asgi": {"version": "3.0", "spec_version": "2.5"},
-        "http_version": "1.1",
+        "http_version": http_version,
         "method": method,
         "scheme": scheme,
-        "path": path,
-        "raw_path": path.encode("latin-1"),
-        "query_string": query_string,
-        "root_path": root_path,
-        "headers": raw_headers,
-        "client": ("127.0.0.1", 54321),
-        "server": ("localhost", 80),
+        "path": script_name + path,
+        "query_string": query_string.encode("latin-1"),
+        "root_path": script_name,
+        "headers": [(k.lower().encode("latin-1"), v.encode("latin-1"))
+                    for k, v in _header_pairs(headers)],
+        "client": (remote_addr, remote_port),
+        "server": (server_name, server_port),
     }
-    if body_chunks is None:
-        body_chunks = [body]
-    messages = [
-        {"type": "http.request", "body": chunk, "more_body": i < len(body_chunks) - 1}
-        for i, chunk in enumerate(body_chunks)
-    ]
+    if raw_path is not None:
+        scope["raw_path"] = raw_path
+    return scope
+
+
+def asgi_receive(chunks, *, disconnect=False):
+    if not chunks and not disconnect:
+        chunks = [b""]
+    events = iter({"type": "http.request", "body": chunk,
+                   "more_body": disconnect or i < len(chunks) - 1}
+                  for i, chunk in enumerate(chunks))
 
     async def receive():
-        return messages.pop(0) if messages else {"type": "http.disconnect"}
+        receive.calls += 1
+        message = next(events, None)
+        if message is not None:
+            return message
+        if disconnect:
+            return {"type": "http.disconnect"}
+        pytest.fail("Unexpected receive after the final request body event")
 
-    sent = []
-
-    async def send(message):
-        sent.append(message)
-
-    return scope, receive, send, sent
+    receive.calls = 0
+    return receive
 
 
-def make_request(proto, **kwargs):
-    """Build a webevel.Request via the given protocol. Returns (request, ctx).
+def capture_wsgi(app, environ, *, limit=None):
+    starts = []
 
-    ``body_chunks=[b"foo", b"bar"]`` sends the body as multiple ASGI
-    ``http.request`` messages (more_body=True); on WSGI it is the same bytes
-    in wsgi.input.
-    """
-    chunks = kwargs.pop("body_chunks", None)
-    if chunks is not None:
-        kwargs["body"] = b"".join(chunks)
+    def start_response(status, headers, exc_info=None):
+        starts.append((status, list(headers)))
+
+    iterable = app(environ, start_response)
+    try:
+        # Even obtaining the iterator can start the producer.
+        return starts, [] if limit == 0 else list(islice(iterable, limit))
+    finally:
+        if hasattr(iterable, "close"):
+            iterable.close()
+
+
+async def capture_asgi(app, scope, receive, *, sent=None, send=None):
+    if sent is None:
+        sent = []
+
+    async def capture(message):
+        snapshot = message.copy()
+        if "headers" in snapshot:
+            # Share the ordered pairs, not the sender's potentially one-shot iterable.
+            snapshot["headers"] = tuple((name, value) for name, value in snapshot["headers"])
+        if send is not None:
+            await send(snapshot.copy())
+        sent.append(snapshot)
+
+    await app(scope, receive, capture)
+    return sent
+
+
+def http_test(case):
+    """Use one event loop for the whole case, not individual ASGI calls."""
+    @wraps(case)
+    def run(*args, **kwargs):
+        return asyncio.run(case(*args, **kwargs))
+
+    return run
+
+
+@asynccontextmanager
+async def make_request(proto, *, body=b"", body_chunks=None, raw_path=None, **metadata):
     if proto == "wsgi":
-        env = wsgi_environ(**kwargs)
-        return Request.from_wsgi(env), ("wsgi", env)
-    scope, receive, send, sent = asgi_http_scope(body_chunks=chunks, **kwargs)
-    req = asyncio.run(Request.from_asgi(scope, receive, send))
-    return req, ("asgi", scope, receive, send, sent)
+        if body_chunks is not None:
+            body = b"".join(body_chunks)
+        wire = wsgi_environ(body=body, **metadata)
+        with wire["wsgi.input"]:
+            request = Request.from_wsgi(wire)
+            try:
+                yield request, wire
+            finally:
+                request.close()
+    else:
+        scope = asgi_http_scope(raw_path=raw_path, **metadata)
+        receive = asgi_receive([body] if body_chunks is None else body_chunks)
+
+        async def send(message):
+            pytest.fail(f"Unexpected message while reading an HTTP request: {message!r}")
+
+        request = construct_asgi_request(scope, receive, send)
+        try:
+            yield request, (scope, receive)
+        finally:
+            await request.close()
 
 
-def emit_response(ctx, resp):
-    """Emit a webevel.Response through the protocol in ctx.
+def construct_asgi_request(scope, receive, send):
+    request = Request.from_asgi(scope, receive, send)
+    if inspect.iscoroutine(request):
+        request.close()
+        pytest.fail("Request.from_asgi must construct synchronously; it returned a coroutine")
+    return request
 
-    Returns a normalized dict so WSGI and ASGI results are directly comparable:
-    {"status_code": int, "headers": [(str, str)], "body": bytes}
-    """
-    if ctx[0] == "wsgi":
-        env = ctx[1]
-        captured = {}
 
-        def start_response(status, headers, exc_info=None):
-            captured["status"] = status
-            captured["headers"] = list(headers)
+async def emit_response(proto, response, wire=None):
+    if proto == "wsgi":
+        return capture_wsgi(response, wsgi_environ() if wire is None else wire)
+    if wire is None:
+        wire = (asgi_http_scope(), asgi_receive([b""]))
+    return await capture_asgi(response.asgi, *wire)
 
-        body = b"".join(resp(env, start_response))
-        parts = captured["status"].split(None, 1)
-        return {
-            "status_code": int(parts[0]),
-            "reason": parts[1] if len(parts) > 1 else "",
-            "headers": [(k, v) for k, v in captured["headers"]],
-            "body": body,
-        }
-    _, scope, receive, send, sent = ctx
-    asyncio.run(resp.asgi(scope, receive, send))
-    start = next(m for m in sent if m["type"] == "http.response.start")
-    body = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
-    reason = start.get("reason_phrase", b"")
-    if isinstance(reason, bytes):
-        reason = reason.decode("latin-1")
-    return {
-        "status_code": start["status"],
-        "reason": reason,
-        "headers": [(k.decode("latin-1"), v.decode("latin-1")) for k, v in start["headers"]],
-        "body": body,
-    }
+
+def logical_response(proto, wire):
+    """Project only the shared fields of a completed ordinary HTTP response."""
+    if proto == "wsgi":
+        [(status, headers)], chunks = wire
+        assert all(isinstance(chunk, bytes) for chunk in chunks), chunks
+        return int(status.split(" ", 1)[0]), [(k.lower(), v) for k, v in headers], b"".join(chunks)
+    assert len(wire) >= 2, wire
+    start, *events = wire
+    assert_asgi_start(start)
+    assert all(event.get("type") == "http.response.body" for event in events), events
+    assert all(event.get("more_body") is True for event in events[:-1]), events
+    assert events[-1].get("more_body", False) is False, events[-1]
+    chunks = [event.get("body", b"") for event in events]
+    assert all(isinstance(chunk, bytes) for chunk in chunks), chunks
+    return (start["status"], [(k.decode("latin-1"), v.decode("latin-1")) for k, v in start["headers"]],
+            b"".join(chunks))
+
+
+def assert_asgi_start(start):
+    """Check the raw start of an ordinary ASGI response without trailers."""
+    assert start.keys() - {"trailers"} == {"type", "status", "headers"}, start
+    assert start["type"] == "http.response.start", start
+    assert start.get("trailers", False) is False, start
+    assert isinstance(start["status"], int), start
+    assert all(isinstance(k, bytes) and k == k.lower() and isinstance(v, bytes)
+               for k, v in start["headers"]), start
 
 
 @pytest.fixture(params=["wsgi", "asgi"])
 def proto(request):
-    """Run each test through both the sync (WSGI) and async (ASGI) APIs."""
     return request.param
+
+
+def _header_pairs(headers):
+    if hasattr(headers, "items"):
+        return headers.items()
+    return () if headers is None else headers
+
+
+class _ObservedInput(io.BytesIO):
+    reads = 0
+
+    def read(self, *args):
+        self.reads += 1
+        return super().read(*args)
+
+    def readline(self, *args):
+        self.reads += 1
+        return super().readline(*args)
+
+    def readlines(self, *args):
+        self.reads += 1
+        return super().readlines(*args)
+
+    def readinto(self, *args):
+        self.reads += 1
+        return super().readinto(*args)
+
+    def __next__(self):
+        self.reads += 1
+        return super().__next__()
