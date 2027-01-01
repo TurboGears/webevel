@@ -102,6 +102,19 @@ async def test_shared_starlette_asgi_framing(pytestconfig, bodies, expected):
 
 
 @http_test
+async def test_asgi_final_event_overrides_declared_length():
+    """ASGI-HTTP-001: Content-Length is not the receive boundary."""
+    async with _asgi_body_events([
+        {"body": b"a", "more_body": True},
+        {"body": b"bc", "more_body": False},
+    ], length="1") as (req, (_, receive)):
+        assert receive.calls == 0
+        assert await req.body_io.fill() is None
+        assert req.body == b"abc"
+        assert receive.calls == 2
+
+
+@http_test
 async def test_shared_starlette_incoming_disconnect(pytestconfig):
     """Starlette tests/test_requests.py::test_request_disconnect."""
     scope = asgi_http_scope(method="POST")
