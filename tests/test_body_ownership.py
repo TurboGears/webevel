@@ -1,9 +1,13 @@
 """Buffered body replay and request-owned cleanup before emission."""
 
+from concurrent.futures import ThreadPoolExecutor
+from tempfile import SpooledTemporaryFile
+from threading import Event
+
 import pytest
 
 from conftest import http_test, make_request
-from webevel import exc
+from webevel import Request, exc
 
 
 @http_test
@@ -72,3 +76,46 @@ async def test_original_close_invalidates_remaining_copies(proto, buffered):
                 await clone.close()
             else:
                 clone.close()
+
+
+def test_overlapping_buffered_copy_reads_keep_independent_cursors(monkeypatch):
+    first_offset, second_offset = 1, 1_048_576
+    first_positioned, second_started, second_positioned, first_done = (Event() for _ in range(4))
+    seek = SpooledTemporaryFile.seek
+
+    def interleaved_seek(spool, offset, *args):
+        position = seek(spool, offset, *args)
+        if offset == first_offset:
+            first_positioned.set()
+            assert second_started.wait(2)
+            # With serialized reads, the second seek cannot run until this read returns.
+            second_positioned.wait(1)
+        elif offset == second_offset:
+            second_positioned.set()
+            assert first_done.wait(2)
+        return position
+
+    request = Request.blank(body=b'a' * second_offset + b'b' * 8192)
+    try:
+        request.body_io.fill()
+        first, second = request.copy(), request.copy()
+        first_file, second_file = first.body_io.file, second.body_io.file
+        first_file.seek(first_offset)
+        second_file.seek(second_offset)
+        monkeypatch.setattr(SpooledTemporaryFile, 'seek', interleaved_seek)
+
+        def read_second():
+            second_started.set()
+            return second_file.read(16)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first_read = pool.submit(first_file.read, 16)
+            first_read.add_done_callback(lambda _: first_done.set())
+            assert first_positioned.wait(2)
+            second_read = pool.submit(read_second)
+            assert first_read.result(3) == b'a' * 16
+            assert second_read.result(3) == b'b' * 16
+        assert first_file.tell() == first_offset + 16
+        assert second_file.tell() == second_offset + 16
+    finally:
+        request.close()

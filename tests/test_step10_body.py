@@ -7,6 +7,8 @@ Full notices: reference/webob/LICENSE.txt and reference/starlette/LICENSE.md.
 
 import asyncio
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
+from copy import deepcopy
 from io import BufferedReader, BytesIO, UnsupportedOperation
 from string import ascii_letters
 
@@ -568,6 +570,246 @@ async def test_response_body_producer_replacement(proto, finish):
     _assert_body_state(res.body_io, "wsgi", "buffered")
     assert res.body == b"replacement"
     assert candidate_activity == []
+
+
+def test_materialized_response_deepcopy_can_be_customized():
+    template = Response(b"unavailable", status=503, headers={"Retry-After": "60"})
+    response = deepcopy(template)
+    assert response.status_code == 503
+    assert response.body == b"unavailable"
+    assert response.headers["Retry-After"] == "60"
+
+    response.headers["Retry-After"] = "30"
+    response.body = b"try again"
+    assert response.headers["Retry-After"] == "30"
+    assert response.body == b"try again"
+    assert response.content_length == len(b"try again")
+    assert template.headers["Retry-After"] == "60"
+    assert template.body == b"unavailable"
+    assert template.content_length == len(b"unavailable")
+
+
+@http_test
+async def test_saved_live_response_stream_cannot_read_replacement(proto):
+    io = Response().body_io
+    original, replacement = [], []
+    producer = _SyncProducer if proto == "wsgi" else _AsyncProducer
+    io.stream = producer(original)
+    saved = io.stream
+    try:
+        assert original == []
+        await _call(proto, io.drop)
+        assert original == ["closed"]
+        io.stream = producer(replacement)
+        with pytest.raises(exc.BodyConsumedError):
+            await _call(proto, next if proto == "wsgi" else anext, saved)
+        _assert_body_state(io, proto, "live")
+        assert replacement == []
+
+        saved_replacement = io.stream
+        await _call(proto, io.fill)
+        assert await _drain(proto, saved_replacement) == b"producer!"
+        assert replacement == [b"producer", "!", "closed"]
+    finally:
+        await _call(proto, io.drop)
+
+
+@pytest.mark.parametrize("chunk", [b"b", b""], ids=["peek-prefix", "peek-eof"])
+@http_test
+async def test_cancelled_cross_task_drop_waits_for_producer_release(chunk):
+    entered, release = asyncio.Event(), asyncio.Event()
+    activity = []
+
+    class Producer:
+        async def __aiter__(self):
+            yield chunk
+
+        async def aclose(self):
+            activity.append("closing")
+            entered.set()
+            await release.wait()
+            activity.append("closed")
+
+    io = Response().body_io
+    io.stream = Producer()
+    assert await io.peek(1) == chunk
+    task = asyncio.create_task(io.drop())
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        _assert_body_state(io, "asgi", "consumed")
+        for _ in range(2):
+            task.cancel()
+            await asyncio.sleep(0)  # Give drop a turn to handle cancellation while release is blocked.
+            assert not task.done()
+        assert activity == ["closing"]
+
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 2)
+        assert activity == ["closing", "closed"]
+        await io.drop()
+        assert activity == ["closing", "closed"]
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.parametrize("phase", ["before-first-pull", "first-pull", "later-pull"])
+@http_test
+async def test_cancelled_drop_before_or_during_pull_interrupts_close(phase):
+    pulling, closing = asyncio.Event(), asyncio.Event()
+    release = asyncio.Future()
+    initial = iter((b"b",) if phase == "later-pull" else ())
+
+    class Producer:
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            chunk = next(initial, None)
+            if chunk is not None:
+                return chunk
+            pulling.set()
+            await asyncio.Future()
+
+        async def aclose(self):
+            closing.set()
+            await release
+
+    io = Response().body_io
+    io.stream = Producer()
+    if phase == "later-pull":
+        assert await io.peek(1) == b"b"
+
+    pull = asyncio.create_task(io.peek(2)) if phase != "before-first-pull" else None
+
+    async def drop_source():
+        if pull is not None:
+            await pulling.wait()
+        await io.drop()
+
+    drop = asyncio.create_task(drop_source())
+    try:
+        await asyncio.wait_for(closing.wait(), 2)
+        if pull is not None:
+            assert not pull.done()
+        assert drop.cancel()
+        done, _ = await asyncio.wait((drop,), timeout=2)
+        assert drop in done, "cancelling drop did not interrupt aclose"
+        with pytest.raises(asyncio.CancelledError):
+            drop.result()
+        assert release.cancelled()
+        assert io.is_consumed
+        if pull is None:
+            assert not pulling.is_set()
+    finally:
+        if not release.done():
+            release.set_result(None)
+        tasks = (drop,) if pull is None else (pull, drop)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+@http_test
+async def test_async_peek_and_fill_use_live_caller_context():
+    locale = ContextVar("locale", default=b"hello")
+
+    async def producer():
+        yield b"heading: "
+        yield locale.get()
+
+    response = Response()
+    io = response.body_io
+    io.stream = producer()
+    assert await io.peek(1) == b"h"
+    token = locale.set(b"hola")
+    try:
+        await io.fill()
+        assert response.body == b"heading: hola"
+    finally:
+        locale.reset(token)
+        await io.drop()
+
+
+@http_test
+async def test_same_task_drop_releases_producer_in_its_task_and_context():
+    marker = ContextVar("producer marker", default=None)
+
+    async def producer():
+        owner = asyncio.current_task()
+        token = marker.set("active")
+        try:
+            yield b"body"
+        finally:
+            assert asyncio.current_task() is owner
+            marker.reset(token)
+
+    io = Response().body_io
+    io.stream = producer()
+    assert await io.peek(1) == b"b"
+    active = marker.get()
+    await io.drop()
+    assert active == "active"
+    assert marker.get() is None
+    _assert_body_state(io, "asgi", "consumed")
+
+
+def test_trio_peek_and_drop_keep_cleanup_in_the_caller():
+    trio = pytest.importorskip("trio")
+
+    async def peek_and_drop():
+        owner = trio.lowlevel.current_task()
+        tasks = []
+
+        async def producer():
+            tasks.append(trio.lowlevel.current_task())
+            try:
+                yield b"body"
+            finally:
+                await trio.lowlevel.checkpoint()
+                tasks.append(trio.lowlevel.current_task())
+
+        io = Response().body_io
+        io.stream = producer()
+        with trio.fail_after(2):
+            assert await io.peek(1) == b"b"
+            await io.drop()
+        assert tasks == [owner, owner]
+        _assert_body_state(io, "asgi", "consumed")
+
+    trio.run(peek_and_drop)
+
+
+@pytest.mark.skipif(not hasattr(asyncio, "timeout"), reason="asyncio.timeout requires Python 3.11+")
+@http_test
+async def test_same_task_drop_preserves_producer_close_deadline():
+    release = asyncio.Event()
+
+    async def producer():
+        try:
+            yield b"body"
+        finally:
+            async with asyncio.timeout(0):
+                await release.wait()
+
+    io = Response().body_io
+    io.stream = producer()
+
+    async def peek_and_drop():
+        assert await io.peek(1) == b"b"
+        await io.drop()
+
+    task = asyncio.create_task(peek_and_drop())
+    try:
+        done, _ = await asyncio.wait((task,), timeout=2)
+        assert task in done, "drop ignored the producer's close deadline"
+        with pytest.raises(asyncio.TimeoutError):
+            task.result()
+        _assert_body_state(io, "asgi", "consumed")
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 @pytest.mark.parametrize("size", [SPOOL_THRESHOLD, SPOOL_THRESHOLD + 1], ids=["at-threshold", "over-threshold"])

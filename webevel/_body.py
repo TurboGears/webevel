@@ -8,7 +8,8 @@ from functools import cached_property
 from io import BufferedReader, RawIOBase, SEEK_CUR, SEEK_END, SEEK_SET, UnsupportedOperation
 from operator import index
 from tempfile import SpooledTemporaryFile
-from weakref import WeakSet
+from threading import Lock
+from weakref import WeakSet, ref
 
 _CHUNK_SIZE = 64 * 1024
 _SPOOL_SIZE = 1024 * 1024
@@ -50,11 +51,12 @@ class BodyIO:
 
     @property
     def stream(self):
+        body = self._body
         if self.is_buffered:
-            if self._body.data is not None:
-                return (self._body.data,)
-            return _BufferedStream(self, self._body)
-        return self._stream_async() if self.is_async else self._stream_sync()
+            if body.data is not None:
+                return (body.data,)
+            return _BufferedStream(self, body)
+        return self._stream_async(body) if body.is_async else self._stream_sync(body)
 
     def fill(self):
         return self._acquire_async(None) if self.is_async else self._acquire_sync(None)
@@ -125,10 +127,13 @@ class BodyIO:
     async def _drop_async(self, owner=False):
         self._release()
         if owner or not self._body.handles:
-            await self._body.dispose_async()
+            await self._body.dispose_async(explicit=True)
 
-    def _check_available(self):
-        if self.is_consumed:
+    def _holds(self, body):
+        return not self._released and self._body is body
+
+    def _check_available(self, body=None):
+        if self.is_consumed or (body is not None and not self._holds(body)):
             raise BodyConsumedError('The body has been consumed')
 
     def _check_buffered(self):
@@ -223,9 +228,8 @@ class BodyIO:
     def _filled(self, size):
         pass
 
-    def _stream_sync(self):
-        self._check_available()
-        body = self._body
+    def _stream_sync(self, body):
+        self._check_available(body)
         if self.is_buffered:
             yield from self._replay(body)
             return
@@ -245,14 +249,13 @@ class BodyIO:
                     break
                 yield chunk
         except Exception:
-            if body.reader is reader and not self._released:
+            if self._holds(body) and body.reader is reader:
                 with suppress(Exception):
                     body.dispose_sync()
             raise
 
-    async def _stream_async(self):
-        self._check_available()
-        body = self._body
+    async def _stream_async(self, body):
+        self._check_available(body)
         if self.is_buffered:
             for chunk in self._replay(body):
                 yield chunk
@@ -277,14 +280,14 @@ class BodyIO:
                 if chunk or isinstance(body.source, _ProducerInput):
                     yield chunk
         except (Exception, asyncio.CancelledError):
-            if body.reader is reader and not self._released:
+            if self._holds(body) and body.reader is reader:
                 with suppress(Exception, asyncio.CancelledError):
                     await body.dispose_async()
             raise
 
     def _replay(self, body):
         offset = 0
-        while not self._released and body.phase == 'buffered':
+        while self._holds(body) and body.phase == 'buffered':
             if offset >= body.size:
                 return
             yield body.read_at(offset, _CHUNK_SIZE)
@@ -292,7 +295,7 @@ class BodyIO:
         raise BodyConsumedError('The body has been consumed')
 
     def _check_reader(self, body, reader):
-        if self._released or body.reader is not reader:
+        if not self._holds(body) or body.reader is not reader:
             raise BodyConsumedError('The body has been consumed')
 
 
@@ -356,6 +359,7 @@ class _Body:
         size = self.size + len(chunk)
         self.check_limit(size)
         if self.spool is None:
+            self._spool_read_lock = Lock()
             self.spool = SpooledTemporaryFile(max_size=_SPOOL_SIZE)
         self.disk_backed = size > _SPOOL_SIZE
         return size
@@ -370,11 +374,11 @@ class _Body:
             return self.data[offset:end]
         if self.spool is None or size == 0:
             return b''
-        return _read_spool(self.spool, offset, size, line=line)
+        return _read_spool(self.spool, self._spool_read_lock, offset, size, line=line)
 
     async def read_at_async(self, offset, size):
         if self.disk_backed:
-            return await self._disk(_read_spool, self.spool, offset, size)
+            return await self._disk(_read_spool, self.spool, self._spool_read_lock, offset, size)
         return self.read_at(offset, size)
 
     def close_source_sync(self):
@@ -382,9 +386,16 @@ class _Body:
         if isinstance(source, _ProducerInput):
             source.close()
 
-    async def close_source_async(self):
+    async def close_source_async(self, *, explicit=False):
         source, self.source = self.source, None
         if isinstance(source, _ProducerInput):
+            if explicit and source.last_task_ref is not None:
+                task = _current_task()
+                if task is not None and task is not source.last_task_ref():
+                    # Wait out cancellation only when drop crosses tasks after a completed pull.
+                    await _settle(asyncio.create_task(source.aclose()))
+                    return
+            # Inline close preserves task-owned resources and native cancellation.
             await source.aclose()
 
     def _discard(self):
@@ -404,7 +415,7 @@ class _Body:
         finally:
             self.close_source_sync()
 
-    async def dispose_async(self):
+    async def dispose_async(self, *, explicit=False):
         spool = self._discard()
         try:
             if spool is not None and self.disk_backed:
@@ -418,7 +429,7 @@ class _Body:
             elif spool is not None:
                 spool.close()
         finally:
-            await self.close_source_async()
+            await self.close_source_async(explicit=explicit)
 
     async def _disk(self, operation, *args):
         future = asyncio.get_running_loop().run_in_executor(None, operation, *args)
@@ -633,6 +644,7 @@ class _ProducerInput:
         self.producer = producer
         self.iterator = None
         self.encode = encode
+        self.last_task_ref = None
 
     def read(self, size):
         if self.iterator is None:
@@ -641,9 +653,13 @@ class _ProducerInput:
         return None if chunk is _END else self.encode(chunk)
 
     async def receive(self):
+        # A drop overlapping an active pull must keep native cancellation.
+        self.last_task_ref = None
         if self.iterator is None:
             self.iterator = aiter(self.producer)
         chunk = await anext(self.iterator, _END)
+        task = _current_task()
+        self.last_task_ref = ref(task) if task is not None else None
         return None if chunk is _END else self.encode(chunk)
 
     def close(self):
@@ -662,21 +678,29 @@ class _ProducerInput:
 _END = object()
 
 
-def _read_spool(spool, offset, size, *, line=False):
-    # Keep the spool positioned for appends; each reader owns only its logical offset.
-    position = spool.tell()
+def _read_spool(spool, lock, offset, size, *, line=False):
+    # Protect the shared cursor, not the lifetime of the body or its views.
+    with lock:
+        position = spool.tell()
+        try:
+            spool.seek(offset)
+            return spool.readline(size) if line else spool.read(size)
+        finally:
+            spool.seek(position)
+
+
+def _current_task():
     try:
-        spool.seek(offset)
-        return spool.readline(size) if line else spool.read(size)
-    finally:
-        spool.seek(position)
+        return asyncio.current_task()
+    except RuntimeError:
+        return None
 
 
 async def _settle(future):
     try:
         return await asyncio.shield(future)
     except asyncio.CancelledError:
-        # Cancellation stops the waiter, not a running disk operation.
+        # Cancellation stops the waiter, not the work it is waiting for.
         while not future.done():
             with suppress(asyncio.CancelledError, Exception):
                 await asyncio.shield(future)
