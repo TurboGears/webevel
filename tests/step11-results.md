@@ -1,6 +1,6 @@
 # Step 11 run results
 
-The starting revision [`2a3ecb6`](https://github.com/TurboGears/webevel/tree/2a3ecb6) collected **910** nodes, with **20 passed, 890 stub or missing-API failures**, and **398 adapted reference passes**. The current snapshot adds **303** target nodes, preserves every baseline ID and baseline failure ID, and adds **44** passing adapted reference comparisons. The [coverage index](coverage.md#step-11-responses-exceptions-and-http-output) maps the current requirements to their exact nodes and later owners; the [source map](step11-provenance.md) records which outcomes are shared and which are not.
+The starting revision [`2a3ecb6`](https://github.com/TurboGears/webevel/tree/2a3ecb6) collected **910** nodes, with **20 passed, 890 stub or missing-API failures**, and **398 adapted reference passes**. The current snapshot adds **304** target nodes, preserves every baseline ID and baseline failure ID, and adds **44** passing adapted reference comparisons. The [coverage index](coverage.md#step-11-responses-exceptions-and-http-output) maps the current requirements to their exact nodes and later owners; the [source map](step11-provenance.md) records which outcomes are shared and which are not.
 
 ## Reproduction
 
@@ -23,15 +23,15 @@ focus=(tests/test_step11_{response,emission,exceptions}.py)
 
 | Run | Result | Exit |
 | --- | --- | ---: |
-| Focused target collection | **303**: 90 response, 87 emission, 126 exceptions. | 0 |
-| Focused target | **303 failed**, all at the first public API blockers below. | 1 |
+| Focused target collection | **304**: 90 response, 88 emission, 126 exceptions. | 0 |
+| Focused target | **304 failed**, all at the first public API blockers below. | 1 |
 | Independent HTTP harness | **20 passed**. | 0 |
-| Full target collection | **1,213**, including all 910 starting IDs. | 0 |
-| Full target | **20 passed, 1,193 failed**; no collection or fixture errors, skips or xfails. | 1 |
-| Focused target shared subset | **44 failed, 259 deselected**. This mode exercises webevel, not the references. | 1 |
-| Full target shared subset | **442 failed, 771 deselected**. | 1 |
-| Focused adapted references | **44 passed, 259 deselected** (29 WebOb, 15 Starlette; four WebOb deprecation warnings). | 0 |
-| Combined adapted references | **442 passed, 771 deselected** (54 WebOb deprecation warnings). | 0 |
+| Full target collection | **1,214**, including all 910 starting IDs. | 0 |
+| Full target | **20 passed, 1,194 failed**; no collection or fixture errors, skips or xfails. | 1 |
+| Focused target shared subset | **44 failed, 260 deselected**. This mode exercises webevel, not the references. | 1 |
+| Full target shared subset | **442 failed, 772 deselected**. | 1 |
+| Focused adapted references | **44 passed, 260 deselected** (29 WebOb, 15 Starlette; four WebOb deprecation warnings). | 0 |
+| Combined adapted references | **442 passed, 772 deselected** (54 WebOb deprecation warnings). | 0 |
 
 ## First target blockers
 
@@ -39,11 +39,11 @@ The focused tracebacks stop at construction or a missing export, before the prod
 
 | First blocker | Response | Emission | Exceptions | New failures |
 | --- | ---: | ---: | ---: | ---: |
-| `Response()` raises `NotImplementedError` | 90 | 87 | 2 | 179 |
+| `Response()` raises `NotImplementedError` | 90 | 88 | 2 | 180 |
 | Existing HTTP exception constructor raises `NotImplementedError` | 0 | 0 | 37 | 37 |
 | Missing `webevel.exc.status_map` | 0 | 0 | 9 | 9 |
 | Missing named exception | 0 | 0 | 78 | 78 |
-| **Total** | **90** | **87** | **126** | **303** |
+| **Total** | **90** | **88** | **126** | **304** |
 
 The 890 inherited failures are unchanged by node ID; their first blockers are described in the [step 10 report](step10-results.md#wsgi-live-framing-and-started-producer-disposal). Standalone response and exception construction belongs to implementation step 15, with ordered headers in 14, body fill/drop in 17, typed fields and cookie behavior in 20, and wire emission, producer cleanup and request/response lifetime in 21. A passing reference or collected target cannot certify behavior behind the stubs. The new wire cases directly assert start/body order and terminal state and inspect ordered individual cookie fields, but a working target is needed to exercise those assertions end to end. The [internal review and TG comparison gates](coverage.md#integration-and-review-evidence) remain separate.
 

@@ -474,6 +474,60 @@ async def test_asgi_cancelled_send_closes_and_keeps_cancellation():
 
 
 @http_test
+async def test_asgi_cancelled_pull_closes_and_keeps_cancellation():
+    """WEBEVEL-RESP-005: cancellation while awaiting producer data closes it."""
+    pulling, blocked = asyncio.Event(), asyncio.Event()
+    cancelled_in_pull, closes, attempts = [], [], []
+
+    class PausedProducer:
+        first = True
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            if self.first:
+                self.first = False
+                return b"first"
+            pulling.set()
+            try:
+                await blocked.wait()
+            except asyncio.CancelledError as error:
+                cancelled_in_pull.append(error)
+                raise
+
+        async def aclose(self):
+            closes.append("started")
+            await asyncio.sleep(0)
+            closes.append("finished")
+
+    response = Response()
+    response.body_io.stream = PausedProducer()
+
+    async def emit():
+        # Observe the error before the asyncio task boundary can replace it.
+        with pytest.raises(asyncio.CancelledError) as caught:
+            await _record_asgi_attempts(response, attempts)
+        assert len(cancelled_in_pull) == 1 and caught.value is cancelled_in_pull[0]
+        assert closes == ["started", "finished"]
+
+    task = asyncio.create_task(emit())
+    try:
+        # Gate on the pull, not the wire: the first chunk may still be in lookahead.
+        await asyncio.wait_for(pulling.wait(), 2)
+        assert not closes
+        task.cancel()
+        await asyncio.wait_for(task, 2)
+        assert all(event.get("more_body", False) is True for event in attempts
+                   if event.get("type") == "http.response.body"), attempts
+        _assert_body_consumed(response)
+    finally:
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@http_test
 async def test_shared_starlette_empty_204_response(pytestconfig):
     """Starlette tests/test_responses.py::test_empty_204_response (length assertion)."""
     if pytestconfig.getoption("--upstream"):
