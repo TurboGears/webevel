@@ -855,3 +855,21 @@ class _SplitInput(io.RawIOBase):
         buffer[:len(chunk)] = chunk
         self.offset += len(chunk)
         return len(chunk)
+
+
+@http_test
+async def test_multipart_after_content_type_change_and_restore(proto):
+    async with make_request(proto, method="POST", body=BODY, headers=_headers(BODY)) as (req, wire):
+        await _acquire(proto, req, fill_only=True)
+        reads = _body_reads(proto, wire)
+        old = req.POST['a'].file
+        assert old.read(1) == FIRST[:1]
+        req.headers['X-Unrelated'] = 'kept'
+        assert req.POST['a'].file.read(1) == FIRST[1:2]
+
+        req.content_type = 'text/plain'
+        req.headers['Content-Type'] = MEDIA_TYPE
+        fresh = req.params['a'].file
+        assert fresh.read() == FIRST
+        assert old.read() == FIRST[2:]
+        assert _body_reads(proto, wire) == reads

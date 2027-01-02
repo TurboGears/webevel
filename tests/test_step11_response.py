@@ -446,3 +446,46 @@ def test_same_name_cookies_and_scoped_deletion_preserve_separate_fields():
     assert expired['max-age'] == '0'
     assert parsedate_to_datetime(expired['expires']) < datetime.now(timezone.utc)
     assert [value for name, value in response.headerlist if name.lower() == 'set-cookie'] == [root, nested, deleted]
+
+
+def test_cookie_overwrite_uses_live_headerlist_without_rewriting_other_fields():
+    response = Response()
+    response.set_cookie('sess', 'old')
+    kept = ('set-cookie', 'other="keep; quoted"; Path=/')
+    response.headerlist.extend([kept, ('SET-COOKIE', 'sess=direct; Path=/area')])
+    response.set_cookie('sess', 'new; quoted', overwrite=True)
+    other, new = response.headers.getall('Set-Cookie')
+    assert other == kept[1]
+    assert SimpleCookie(new)['sess'].value == 'new; quoted'
+    assert kept in response.headerlist
+
+    response.headers['Set-Cookie'] = 'sess=raw; Path=/'
+    response.delete_cookie('sess', path='/area')
+    raw, deleted = [value for name, value in response.headerlist if name.lower() == 'set-cookie']
+    assert raw == 'sess=raw; Path=/'
+    assert SimpleCookie(deleted)['sess']['path'] == '/area'
+
+
+def test_shared_webob_cookie_samesite_none_requires_secure(webob_response):
+    response = webob_response()
+    with pytest.raises(ValueError):
+        response.set_cookie('sess', 'new', samesite='none')
+    response.set_cookie('sess', 'new', samesite='none', secure=True)
+    [field] = response.headers.getall('Set-Cookie')
+    cookie = SimpleCookie(field)['sess']
+    assert cookie['samesite'] == 'none'
+    assert cookie['secure'] is True
+
+
+
+def test_shared_webob_cookie_scope_escapes_attribute_delimiters(webob_response):
+    response = webob_response()
+    scope = {'path': '/team;mode=beta', 'domain': 'example.com;flag'}
+    response.set_cookie('sess', 'new', **scope)
+    response.delete_cookie('sess', **scope)
+    original, expired = response.headers.getall('Set-Cookie')
+    for value in (original, expired):
+        attributes = value.split('; ')
+        assert r'Path=/team\073mode=beta' in attributes
+        assert r'Domain=example.com\073flag' in attributes
+    assert 'Max-Age=0' in expired.split('; ')

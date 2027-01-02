@@ -4,6 +4,7 @@ from functools import partial
 import pytest
 
 from conftest import http_test, make_request, webob_request
+from webevel import Request
 from webevel.exc import HTTPBadRequest
 
 
@@ -11,7 +12,7 @@ from webevel.exc import HTTPBadRequest
     pytest.param(None, [], id="missing"),
     pytest.param("da, en-gb;q=0.8", ["da", "en-gb"], id="descending"),
     pytest.param("en-gb;q=0.8, da", ["da", "en-gb"], id="ascending"),
-    pytest.param("it, fr;q=0.5, da;q=0.5, en;q=0", ["it", "fr", "da"], id="ties-and-zero"),
+    pytest.param("fr;q=0.5, it, da;q=0.5, en;q=0", ["it", "fr", "da"], id="ties-and-zero"),
 ])
 @http_test
 async def test_shared_language_preferences(comparison_request, value, expected):
@@ -95,6 +96,7 @@ async def test_accept_charset_has_no_typed_parser(proto):
 
 @pytest.mark.parametrize("header,property_name,value", [
     pytest.param("Accept", "accept", "text/html;q=banana", id="media-quality"),
+    pytest.param("Accept", "accept", "text/html;charset = utf-8", id="media-parameter-spacing"),
     pytest.param("Accept", "accept", 'text/html;param=val;q=1;extparam=\x19', id="media-control"),
     pytest.param("Accept-Encoding", "accept_encoding", ", gzip;q=0.2, compress;q =0.3", id="encoding"),
     pytest.param("Accept-Language", "accept_language", ", da;q=0.2, en-gb;q =0.3", id="language"),
@@ -228,9 +230,11 @@ async def test_best_match_uses_server_order_not_specificity(proto, header, prope
             preferences.best_match([(offers[0], 0.8), (offers[1], 1.0)])
 
 
+@pytest.mark.parametrize('specific', ['text/html;level=1;q=0.2', 'text/html;q=0.2;level=1'],
+                         ids=['weight-last', 'weight-first'])
 @http_test
-async def test_media_parameter_and_type_specificity_set_each_offer_weight(proto):
-    value = 'text/html;level=1;q=0.2, text/html;q=0.6, text/*;q=0.4, */*;q=0.8'
+async def test_media_parameter_and_type_specificity_set_each_offer_weight(proto, specific):
+    value = f'{specific}, text/html;q=0.6, text/*;q=0.4, */*;q=0.8'
     offers = ["TEXT/HTML;Level=1", "text/html;level=2", "text/plain", "application/json"]
     async with make_request(proto, headers={"Accept": value}) as (request, _):
         assert request.accept.acceptable_offers(offers) == [
@@ -311,3 +315,24 @@ async def test_shared_language_lookup_and_defaults(comparison_request):
 @pytest.fixture
 def comparison_request(proto, pytestconfig):
     return webob_request if pytestconfig.getoption("--upstream") else partial(make_request, proto)
+
+
+def test_charset_specific_exclusion_survives_case_difference():
+    request = Request.blank(headers={'Accept': 'text/html;charset=UTF-8;q=0, */*;q=0.5'})
+    offer = 'text/html;charset=utf-8'
+    assert request.accept.quality(offer) is None
+    assert request.accept.acceptable_offers([offer]) == []
+    assert request.accept.best_match([offer]) is None
+
+    request.headers['Accept'] = 'text/html;profile=Example;q=0, */*;q=0.5'
+    assert request.accept.quality('text/html;profile=example') == 0.5
+
+
+@http_test
+async def test_shared_missing_language_lookup_does_not_use_offers_or_default_range(comparison_request):
+    async with comparison_request() as (request, _):
+        offers = iter(['en'])
+        language = request.accept_language
+        assert language.lookup(offers, default_tag='fr') == 'fr'
+        assert list(offers) == ['en']
+        assert language.lookup(default_range='*', default=lambda: 'fallback') == 'fallback'

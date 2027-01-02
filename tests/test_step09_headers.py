@@ -13,7 +13,7 @@ from conftest import (
     starlette_request,
     webob_request,
 )
-from webevel import Response, exc
+from webevel import Request, Response, exc
 
 
 @pytest.fixture
@@ -319,6 +319,11 @@ async def test_shared_webob_range_calculation(webob_headers_request, raw, endpoi
 @http_test
 async def test_range_suffix_and_boundaries(proto, raw, length, expected):
     async with make_request(proto, headers={'Range': raw}) as (request, _):
+        parsed = request.range
+        assert parsed.range_for_length(length) == expected
+        del request.headers['Range']
+        request.range = parsed
+        assert request.headers['Range'] == raw
         assert request.range.range_for_length(length) == expected
 
 
@@ -380,6 +385,7 @@ async def test_shared_webob_conditional_tags(webob_headers_request, attribute, h
         assert 'opaque-token' in request.if_match
         assert 'opaque-token' not in request.if_none_match
         setattr(request, attribute, value)
+        assert getattr(request, attribute)
         # Bare setter input is compared by membership, not raw serialization.
         if value != 'opaque-token':
             assert request.headers[header] == value
@@ -423,6 +429,7 @@ async def test_shared_webob_if_range(webob_headers_request, webob_response, vali
     async with webob_headers_request() as (request, _):
         if validator is not None:
             request.if_range = validator
+            assert request.if_range
         else:
             assert not request.if_range
         for kwargs, expected in candidates:
@@ -433,6 +440,23 @@ async def test_shared_webob_if_range(webob_headers_request, webob_response, vali
         if validator is not None:
             del request.if_range
             assert 'If-Range' not in request.headers
+            assert webob_response() in request.if_range
+
+
+@pytest.mark.parametrize('header,attribute,initial', [
+    ('Range', 'range', 'bytes=1-3'),
+    ('If-Range', 'if_range', '"v1"'),
+])
+@http_test
+async def test_shared_webob_empty_typed_range_fields_clear_header(
+        webob_headers_request, webob_response, header, attribute, initial):
+    async with webob_headers_request(headers={header: initial}) as (request, _):
+        setattr(request, attribute, '')
+        assert header not in request.headers
+        if attribute == 'range':
+            assert request.range is None
+        else:
+            assert not request.if_range
             assert webob_response() in request.if_range
 
 
@@ -688,6 +712,8 @@ def test_shared_webob_response_content_range(webob_response, assigned, raw, expe
 
 @pytest.mark.parametrize('tag,typed,raw', [
     pytest.param('foo', 'foo', '"foo"', id='plain'),
+    pytest.param('release 1', 'release 1', '"release 1"', id='space'),
+    pytest.param('W/"release 1"', 'release 1', 'W/"release 1"', id='weak-space'),
     pytest.param('"foo"', 'foo', '"foo"', id='quoted'),
     pytest.param('a"b', 'a"b', r'"a\"b"', id='embedded-quote'),
     pytest.param('W/"foo"', 'foo', 'W/"foo"', id='weak'),
@@ -730,12 +756,19 @@ def test_shared_webob_response_cache_control(webob_response):
 
 
 @pytest.mark.parametrize('directives,raw', [
-    ({'header': 'a'}, 'header=a'), ({'header': None}, 'header'), ({'header': '""'}, 'header=""""'),
+    ({'header': 'a'}, 'header=a'), ({'header': None}, 'header'),
 ])
 def test_shared_webob_cache_control_serialization(webob_response, directives, raw):
     response = webob_response()
     response.cache_control = directives
     assert response.headers['Cache-Control'] == raw
+
+
+def test_cache_control_serialization_escapes_quoted_value():
+    response = Response()
+    response.cache_control = {'header': '""'}
+    assert response.headers['Cache-Control'] == r'header="\"\""'
+    assert response.cache_control['header'] == '""'
 
 
 def test_shared_webob_md5_etag(webob_response):
@@ -809,3 +842,87 @@ async def test_md5_etag_uses_body_state_without_pulling_producer(proto):
 
 def _body_reads(proto, wire):
     return wire['wsgi.input'].reads if proto == 'wsgi' else wire[1].calls
+
+
+@http_test
+async def test_request_authorization_and_range_accept_typed_tuples(proto):
+    async with make_request(proto) as (request, _):
+        request.authorization = ('Digest', {'uri': '/?a=b'})
+        assert request.authorization.params == {'uri': '/?a=b'}
+        assert request.headers['Authorization'] == 'Digest uri="/?a=b"'
+        del request.authorization
+        assert request.authorization is None
+
+        request.range = (1, 4)
+        assert request.headers['Range'] == 'bytes=1-3'
+        assert request.range.range_for_length(8) == (1, 4)
+        del request.range
+        assert 'Range' not in request.headers
+
+
+def test_response_cache_mapping_reads_and_updates_current_headerlist():
+    response = Response(headers={'Cache-Control': 'max-age=5'})
+    cache = response.cache_control
+    response.headerlist.append(('cache-control', 'no-store'))
+    assert cache.max_age == 5
+    assert cache.no_store
+    cache.max_age = 10
+    assert response.headers.getall('Cache-Control') == ['max-age=10, no-store']
+    del cache.no_store
+    assert response.headers.getall('Cache-Control') == ['max-age=10']
+
+
+@http_test
+async def test_conditional_tag_lists_accept_opaque_trailing_backslashes(proto):
+    value = '"first\\","second"'
+    async with make_request(proto, headers={'If-None-Match': value}) as (request, _):
+        assert request.headers['If-None-Match'] == value
+        assert 'first\\' in request.if_none_match
+        assert 'second' in request.if_none_match
+
+
+@pytest.mark.parametrize('owner', [Request.blank, Response], ids=['request', 'response'])
+def test_cache_control_edits_preserve_escaped_extension(owner):
+    message = owner(headers={'Cache-Control': r'ext="a\"b\\c"'})
+    cache = message.cache_control
+    assert cache['ext'] == 'a"b\\c'
+    cache.max_age = 10
+    assert set(message.headers['Cache-Control'].split(', ')) == {r'ext="a\"b\\c"', 'max-age=10'}
+    assert cache['ext'] == 'a"b\\c'
+    assert cache.max_age == 10
+
+
+@pytest.mark.parametrize('raw', [
+    'Thu, 01 Jan 1970 1:02:003 GMT',
+    'Xyz, 01 Jan 1970 01:02:03 GMT',
+])
+def test_non_http_date_is_rejected_on_typed_access(raw):
+    request = Request.blank(headers={'If-Modified-Since': raw})
+    assert request.headers['If-Modified-Since'] == raw
+    with pytest.raises(exc.HTTPBadRequest):
+        _ = request.if_modified_since
+
+
+def test_response_tag_compatibility_does_not_relax_request_validators():
+    request = Request.blank(headers={'If-Match': '"release 1"'})
+    with pytest.raises(exc.HTTPBadRequest):
+        _ = request.if_match
+
+
+def test_range_ignores_empty_list_elements_but_requires_a_range():
+    request = Request.blank(headers={'Range': 'bytes=0-9, ,20-29'})
+    assert request.range is None
+    assert request.headers['Range'] == 'bytes=0-9, ,20-29'
+    request.headers['Range'] = 'bytes=, ,0-9,'
+    assert request.range.range_for_length(40) == (0, 10)
+    request.headers['Range'] = 'bytes=, ,'
+    with pytest.raises(exc.HTTPBadRequest):
+        _ = request.range
+
+
+def test_digest_authorization_ignores_empty_list_elements():
+    request = Request.blank(headers={'Authorization': 'Digest username = "me", , realm="app"'})
+    assert request.authorization.params == {'username': 'me', 'realm': 'app'}
+    request.headers['Authorization'] += ', invalid'
+    with pytest.raises(exc.HTTPBadRequest):
+        _ = request.authorization
