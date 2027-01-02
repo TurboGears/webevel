@@ -12,8 +12,6 @@ async def test_raw_protocol_entities_are_hidden(proto):
         assert req.method == "POST"
         assert req.content_type == "application/x-www-form-urlencoded"
         assert req.GET.getall("q") == ["1", "2"]
-        for name in ("environ", "scope", "receive", "send", "get_response", "call_application"):
-            assert not hasattr(req, name)
         if proto == "wsgi":
             assert wire["wsgi.input"].reads == wire["wsgi.input"].tell() == 0
             req.body_io.fill()
@@ -34,7 +32,8 @@ async def test_early_rejection_never_reads_upload(proto):
             assert req.path_info == "/abc/"
             assert req.headers.get("Authorization") is None
             assert req.websocket is None
-            assert not hasattr(req, "scope")
+            for name in ("environ", "scope", "receive", "send", "get_response", "call_application"):
+                assert not hasattr(req, name)
             with pytest.raises(TypeError):
                 req["method"]
             raise HTTPForbidden()
@@ -54,3 +53,53 @@ async def test_shared_starlette_raw_path(pytestconfig):
         paths = (req.scope["path"], req.scope["raw_path"]) if upstream else (req.path_info, req.raw_path)
         assert paths == ("/he/llo", b"/he%2Fllo")
         assert receive.calls == 0
+
+
+def test_wsgi_metadata_cleanup_leaves_server_input_alone():
+    from conftest import wsgi_environ
+    from webevel import Request
+    from webevel.exc import BodyNotBufferedError
+
+    environ = wsgi_environ(body=b"upload", headers={"Content-Length": "6"})
+    with environ["wsgi.input"] as source:
+        req = Request.from_wsgi(environ)
+        clone = req.copy()
+        try:
+            clone.close()
+            assert req.content_length == 6
+            with pytest.raises(BodyNotBufferedError):
+                _ = req.body
+        finally:
+            req.close()
+            req.close()
+        assert not source.closed
+        assert source.reads == source.tell() == 0
+
+
+@http_test
+async def test_query_keeps_wire_spelling_until_mutated(proto):
+    async with make_request(proto, query_string="word=%63af%c3%a9&flag", body=b"upload") as (req, wire):
+        query = req.GET
+        params = req.params
+        assert list(query.items()) == list(params.items()) == [("word", "café"), ("flag", "")]
+        assert req.path_qs == "/?word=%63af%c3%a9&flag"
+        query["flag"] = query["flag"]
+        assert req.url == "http://localhost/?word=caf%C3%A9&flag="
+        query.add("word", "au lait")
+        assert params.getall("word") == ["café", "au lait"]
+        assert req.query_string == "word=caf%C3%A9&flag=&word=au+lait"
+        with pytest.raises(TypeError):
+            req.POST["word"] = "ignored"
+        assert (wire["wsgi.input"].reads if proto == "wsgi" else wire[1].calls) == 0
+
+
+@http_test
+async def test_invalid_ipv6_authority_does_not_hide_listener(proto):
+    from webevel.exc import HTTPBadRequest
+
+    host = "[::1%zone,other]:80"
+    async with make_request(proto, headers={"Host": host}, server_name="backend", server_port=8000) as (req, _):
+        assert req.headers["Host"] == host
+        assert (req.server_name, req.server_port) == ("backend", 8000)
+        with pytest.raises(HTTPBadRequest):
+            _ = req.host_url

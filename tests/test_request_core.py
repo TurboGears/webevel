@@ -83,6 +83,22 @@ async def test_content_length(proto):
         assert req.content_length == 5
 
 
+def test_wsgi_empty_cgi_entity_fields_are_absent():
+    environ = wsgi_environ(headers={"Content-Type": "", "Content-Length": "", "X-Empty": ""})
+    with environ["wsgi.input"] as source:
+        req = Request.from_wsgi(environ)
+        try:
+            assert "Content-Type" not in req.headers
+            assert "Content-Length" not in req.headers
+            assert req.headers["X-Empty"] == ""
+            assert req.content_type == ""
+            assert req.charset == "UTF-8"
+            assert req.content_length is None
+            assert source.reads == 0
+        finally:
+            req.close()
+
+
 @http_test
 async def test_cookies(proto):
     async with make_request(proto, headers={"Cookie": "a=1; b=2"}) as (req, _):
@@ -317,6 +333,24 @@ async def test_subclass_copy_preserves_extensions_and_isolates_metadata(proto):
                 await clone.close()
 
 
+@http_test
+async def test_copy_keeps_extension_reference_to_original_state(proto):
+    async with make_request(proto) as (req, _):
+        req.application_context = req.state
+        req.state["user"] = "original"
+        clone = req.copy()
+        try:
+            assert clone.application_context is req.state
+            assert clone.state == {"user": "original"}
+            clone.state["user"] = "copy"
+            assert req.state["user"] == "original"
+        finally:
+            if proto == "wsgi":
+                clone.close()
+            else:
+                await clone.close()
+
+
 def test_blank_honors_subclass_state_override():
     req = _StateOverrideRequest.blank()
     try:
@@ -349,6 +383,35 @@ async def test_transport_honors_subclass_state_override(proto):
                 clone.close()
             else:
                 await clone.close()
+
+
+def test_copy_snapshots_overridden_state_without_rebinding_extensions():
+    class ApplicationRequest(Request):
+        __slots__ = ("context",)
+
+        @property
+        def state(self):
+            return self.context["state"]
+
+    req = ApplicationRequest.blank()
+    try:
+        user = object()
+        original = {"user": user}
+        req.context = {"state": original}
+        req.state_alias = original
+        clone = req.copy()
+        try:
+            assert type(clone) is ApplicationRequest
+            assert clone.context is req.context
+            assert clone.state_alias is original
+            assert clone.state is not original
+            assert clone.state["user"] is user
+            del clone.state["user"]
+            assert req.state == {"user": user}
+        finally:
+            clone.close()
+    finally:
+        req.close()
 
 
 def test_response_allows_extension_attributes():
