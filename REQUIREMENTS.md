@@ -79,7 +79,7 @@ An explicit default port stays in `host` but is omitted from `host_url`. For exa
 
 **Host fallback.** Build URLs from the `Host` header when present. Otherwise use the server name and port as WebOb does. If neither source is available, use `localhost` with the scheme's default port (80 for HTTP or WS, 443 for HTTPS or WSS). This keeps URLs absolute instead of raising as WebOb does or returning a relative URL as Starlette does. Do not insert a synthetic `Host` header.
 
-When the server address is absent, derive `server_name` (string) and `server_port` (integer) from `Host`. Use the scheme's default port if the header omits it. With neither source, use `'localhost'` and the default port. For example, an ASGI request with `Host: example.com:8080` and no `server` yields `server_name == 'example.com'`, `server_port == 8080` and `host_port == '8080'`. A derived address is not evidence of the actual listener. Treat a Unix socket address with no port as unavailable for HTTP authority. Bracket IPv6 literals in URLs, not in `server_name`. A malformed `Host` is not a missing header.
+When the server address is absent, derive `server_name` (string) and `server_port` (integer) from `Host`. Use the scheme's default port if the header omits it. With neither source, use `'localhost'` and the default port. For example, an ASGI request with `Host: example.com:8080` and no `server` yields `server_name == 'example.com'`, `server_port == 8080` and `host_port == '8080'`. A derived address is not evidence of the actual listener. Treat a Unix socket address with no port as unavailable for HTTP authority. Bracket IPv6 literals in URLs, not in `server_name`. A malformed or repeated `Host` remains available as raw header data. Access to Host-derived authority or URLs raises `HTTPBadRequest` instead of falling back. Independently supplied `server_name` and `server_port` remain available.
 
 | Scheme | `Host` | Server address | `host` | `host_port` | `host_url` |
 |---|---|---|---|---|---|
@@ -176,13 +176,13 @@ WebOb provides typed headers and mutable mappings. Starlette exposes primarily r
 
 **Transport fidelity.** Treat a combined WSGI header as received. Never infer arbitrary duplicate fields by splitting on commas. Preserve separate outgoing `Set-Cookie` fields. Emit a status string including its reason and an iterable of bytes.
 
-**Request body boundary.** Use the original `CONTENT_LENGTH`, not later header edits. For a known length, read exactly that many bytes on full acquisition and never read past it. Zero means no read. An early EOF raises `DisconnectionError`. If the length is absent or the WSGI variable is empty, read until EOF only when `wsgi.input_terminated` is true. Otherwise treat the body as empty without reading `wsgi.input`. A malformed length is not an absent length: raise `HTTPBadRequest` when the length is needed, before reading input.
+**Request body boundary.** Use the original `CONTENT_LENGTH`, not later header edits. For a known length, read exactly that many bytes on full acquisition and never read past it. Zero means no read. An early EOF raises `DisconnectionError`. If the length is absent or the WSGI variable is empty, read until EOF only when `wsgi.input_terminated` is true. Otherwise treat the body as empty without reading `wsgi.input`. A nonempty original WSGI value must be an unsigned decimal integer, not a comma-separated list. A malformed length is not an absent length: raise `HTTPBadRequest` when the length is needed, before reading input.
 
 ### ASGI-HTTP-001
 
 **Transport fidelity.** Preserve available duplicate request headers. Emit lowercase byte header names, byte values and numeric status in `http.response.start`. ASGI has no standard reason-phrase field. Send body messages in order and terminate the response correctly.
 
-**Request body boundary.** Read `http.request` events until `more_body` is false or omitted, including the bytes in that final event. An empty chunk with `more_body=True` is not the end. `Content-Length` does not determine when to stop receiving. A premature `http.disconnect` raises `DisconnectionError`. Both adapters receive transfer-decoded bytes from the server; neither parses HTTP chunk framing. Apply [buffering limits](#webevel-limit-002) to actual bytes retained even when the length is unknown.
+**Request body boundary.** Read `http.request` events until `more_body` is false or omitted, including the bytes in that final event. An empty chunk with `more_body=True` is not the end. `Content-Length` does not determine when to stop receiving. A premature `http.disconnect` raises `DisconnectionError`. Both adapters receive transfer-decoded bytes from the server; neither parses HTTP chunk framing. Use a valid original `Content-Length` only for the early buffering limit check. A malformed or conflicting declaration does not frame the source or supply a known length for this check; structured access still raises `HTTPBadRequest`. Apply the [buffering limits](#webevel-limit-002) to actual bytes retained.
 
 ### WEBEVEL-HEADER-001
 
@@ -192,7 +192,7 @@ WebOb provides typed headers and mutable mappings. Starlette exposes primarily r
 
 **Lazy validation.** Raw header strings remain accessible. Parse structured headers on first structured access. Invalid syntax raises `HTTPBadRequest` (400), not a silent fallback. A missing `Accept` means no preference; an unsupported but valid media type is not malformed. `Accept: text/html;q=banana` is invalid; `Accept: image/png` can yield no matches without producing an automatic 406. WebOb is more tolerant of malformed preferences.
 
-Use [RFC 9110 field syntax](https://www.rfc-editor.org/rfc/rfc9110#section-5). Combine list-based fields in arrival order for parsing, not storage. Join repeated request Cookie lines with `; ` for cookie parsing. Reject ambiguous singleton values such as repeated Host or conflicting lengths on structured access. Allow identical decimal lengths as one value. Reject invalid output names, CR, LF and NUL in output fields, or a newline in a reason phrase with `ValueError` before starting the response. Apply this to direct header-list edits too. A server delivers parsed HTTP messages, not untrusted raw HTTP framing to be repaired.
+Use [RFC 9110 field syntax](https://www.rfc-editor.org/rfc/rfc9110#section-5). Combine list-based fields in arrival order for parsing, not storage. Join repeated request Cookie lines with `; ` for cookie parsing. Reject ambiguous singleton values such as repeated Host or conflicting lengths on structured access. On structured length access, allow identical decimal lengths (including comma-folded copies) as one value; this does not change original WSGI framing. Reject invalid output names, CR, LF and NUL in output fields, or CR or LF in a reason phrase with `ValueError` before starting the response. A reason may be rejected earlier, when assigning the status. Apply this to direct header-list edits too. A server delivers parsed HTTP messages, not untrusted raw HTTP framing to be repaired.
 
 ### WEBOB-HEADER-002
 
@@ -356,7 +356,7 @@ WebOb keeps a seekable request and separate file storage. Starlette normally con
 
 ### WEBEVEL-UPLOAD-001
 
-**Multipart grammar.** Use the declared boundary, including quoted boundaries. Require a terminating delimiter and `Content-Disposition: form-data` with a `name` on every part. A missing boundary, malformed part headers, missing disposition/name or truncated envelope raises `HTTPBadRequest` during parsing. A transport interruption before the HTTP body completes is a disconnect instead. Preserve repeated and empty fields. Presence of `filename`, including `filename=""`, selects a file; otherwise the part is a text field. A boundary-like substring inside content is not a delimiter.
+**Multipart grammar.** Use the declared boundary, including quoted boundaries, with [RFC 2046 §5.1.1](https://www.rfc-editor.org/rfc/rfc2046#section-5.1.1) CRLF framing. An LF-only envelope is malformed, even though WebOb accepts it. Preserve any LF bytes inside the part payload. Require a terminating delimiter and `Content-Disposition: form-data` with a `name` on every part. A missing boundary, malformed part headers, missing disposition/name or truncated envelope raises `HTTPBadRequest` during parsing. A transport interruption before the HTTP body completes is a disconnect instead. Preserve repeated and empty fields. Presence of `filename`, including `filename=""`, selects a file; otherwise the part is a text field. A boundary-like substring inside content is not a delimiter.
 
 **Shared storage.** Multipart acquisition makes the original request body available. Each file field is an `UploadedFile` backed by its own bounded view of the shared content. Independent reads and seeks cannot change another view's logical position or expose other parts. Do not require a separate disk file per upload.
 
@@ -372,7 +372,7 @@ WebOb keeps a seekable request and separate file storage. Starlette normally con
 
 **Ownership.** Dropping the request body must not invalidate live upload views. Keep uploads usable through response streaming. At request cleanup, release views, backing storage and managed temporary paths, including after failure, early termination or cancellation. Never remove a caller-owned destination.
 
-The request creator calls `request.close()` on WSGI or `await request.close()` on ASGI in `finally`, after the last response chunk or on an earlier failure. Like Starlette, provide explicit cleanup, not garbage-collection timing. WSGI must wrap iteration and forward `close()` even before the first pull. Closing a copy releases only that copy's views and references. Finalizing the original request ends its lifetime and closes any remaining copies, views and managed files, including those retained after drop. Closing again is harmless. Neither close nor drop closes a server-owned input connection.
+The request creator calls `request.close()` on WSGI or `await request.close()` on ASGI in `finally`, after the last response chunk or on an earlier failure. Like Starlette, provide explicit cleanup, not garbage-collection timing. WSGI must wrap iteration and forward `close()` even before the first pull. Closing a copy releases only that copy's views and references. It does not reset a source reserved by that copy's destructive read or let another request acquire the tail. Finalizing the original request ends its lifetime and closes any remaining copies, views and managed files, including those retained after drop. Closing again is harmless. Neither close nor drop closes a server-owned input connection.
 
 ## Limits
 
@@ -409,7 +409,7 @@ Accept a `headers` mapping or ordered pairs, or a `headerlist` of pairs, not bot
 
 ### WEBEVEL-RESP-002
 
-**Streaming sources.** Use a synchronous producer for WSGI and an asynchronous producer for ASGI. Unlike Starlette, never silently move a synchronous generator onto a worker thread. Materialized lists and tuples of byte chunks work on both. Accept `str`, `bytes`, `bytearray` and `memoryview` chunks; encode strings using the response charset. Emit bytes only. Materialize lists and tuples on assignment, including mixed supported chunk types. Reject the wrong producer kind with `TypeError` before starting a response. A producer rejected for its kind stays attached for the caller to drop using its own calling convention. An invalid lazy chunk raises `TypeError` when encountered; stop without sending a second start or successful final event. A successful explicit fill turns a lazy body into materialized bytes usable on either transport.
+**Streaming sources.** Use a synchronous producer for WSGI and an asynchronous producer for ASGI. Unlike Starlette, never silently move a synchronous generator onto a worker thread. Materialized lists and tuples of byte chunks work on both. Accept `str`, `bytes`, `bytearray` and `memoryview` chunks; encode strings using the response charset. Emit bytes only. Materialize lists and tuples on assignment, including mixed supported chunk types. Reject the wrong producer kind with `TypeError` before starting a response. A producer rejected for its kind stays attached for the caller to drop using its own calling convention. This check also applies to responses whose payload would be suppressed. An invalid lazy chunk raises `TypeError` when encountered; stop without sending a second start or successful final event. A successful explicit fill turns a lazy body into materialized bytes usable on either transport.
 
 ### WEBEVEL-RESP-003
 
@@ -422,7 +422,7 @@ At emission apply this table in row order. Never iterate a suppressed lazy sourc
 | 1xx, 204 or successful CONNECT | None | Omit |
 | 205 | None | `0` |
 | 304 | None | Omit; an empty payload cannot establish the selected representation length |
-| HEAD on other statuses | None | Same as corresponding GET if known or explicitly supplied; otherwise omit |
+| HEAD on other statuses | None | Actual encoded length for known bodies, replacing stale values; otherwise use explicit length if provided or omit |
 | Other responses | Encoded content | Actual encoded length for known bodies, replacing stale values; otherwise use explicit length if provided |
 
 For suppressed ASGI responses still terminate with an empty `http.response.body` event. Do not consume a stream to verify an application-supplied length. The server enforces the transmitted length.
@@ -455,11 +455,11 @@ Named classes supply the status. Accept `detail`, `headers`, `comment` and expli
 
 ### WEBEVEL-EXC-002
 
-**Error representation.** Default to plain text with status and detail, independent of `Accept`, like Starlette rather than WebOb's automatic format negotiation. Preserve custom headers and explicit bodies, including JSON. Body suppression rules still apply. The framework chooses custom error pages or negotiation. For the default use `text/plain; charset=UTF-8` and the status line alone, followed by `\n` and the detail only if nonempty, with no trailing newline. For example, `HTTPNotFound(detail='gone')` gives `b'404 Not Found\ngone'`. An explicit body, including `b''`, or explicit JSON replaces this template. A 304 has an empty body.
+**Error representation.** Default to plain text with status and detail, independent of `Accept`, like Starlette rather than WebOb's automatic format negotiation. Preserve custom headers and explicit bodies, including JSON. Body suppression rules still apply. The framework chooses custom error pages or negotiation. For the default use `text/plain; charset=UTF-8` and the status line alone, followed by `\n` and the detail only if nonempty, with no trailing newline. For example, `HTTPNotFound(detail='gone')` gives `b'404 Not Found\ngone'`. An explicit body, including `b''`, or explicit JSON replaces this template. `HTTPNotModified()` defaults to empty bytes. Even an explicit representation is suppressed on the wire for status 304.
 
 ### WEBEVEL-REDIRECT-001
 
-**Explicit targets.** Redirects require an explicit destination. Preserve relative `Location` references rather than making them absolute at emission. Starlette also supports relative redirects; WebOb resolves them against the request. No `add_slash=True` or automatic URL rewriting. A 304 is not a redirect to a new location. For named redirect exceptions (301, 302, 303, 305, 307, 308), accept the destination as the first positional argument or `location=`. A missing or empty target raises `ValueError`. This constructor rule does not apply to a plain `Response(status=302)` whose location may be assigned later.
+**Explicit targets.** The named redirect constructors listed below require an explicit destination. Preserve relative `Location` references rather than making them absolute at emission. Starlette also supports relative redirects; WebOb resolves them against the request. No `add_slash=True` or automatic URL rewriting. A 304 is not a redirect to a new location. For named redirect exceptions (301, 302, 303, 305, 307, 308), accept the destination as the first positional argument or `location=`. A missing or empty target raises `ValueError`. This constructor rule does not apply to `HTTPMultipleChoices`, generic `HTTPException` or a plain `Response(status=302)` whose location may be assigned later.
 
 ## WebSocket
 
@@ -479,7 +479,7 @@ WebOb has no native counterpart. Starlette separates WebSocket and HTTP objects.
 
 ### WEBEVEL-WS-004
 
-**Rejection.** Before acceptance, support `await socket.reject(response)` and allow the framework to translate a raised HTTP exception into the same denial. Send the requested HTTP denial where supported. Fall back to 403 without the optional ASGI denial extension, rather than raising Starlette's unsupported-extension error. Never send an HTTP response after acceptance. With `websocket.http.response` present, emit `websocket.http.response.start` then one or more `websocket.http.response.body` events ending with `more_body` false or omitted. Apply the HTTP producer rules and cleanup. Otherwise emit a single pre-accept `websocket.close` (ASGI translates this into 403); close the unused producer without reading it. A denial is terminal, with no negotiated subprotocol or WebSocket close code.
+**Rejection.** Before acceptance, support `await socket.reject(response)` and allow the framework to translate a raised HTTP exception into the same denial. Send the requested HTTP denial where supported. Fall back to 403 without the optional ASGI denial extension, rather than raising Starlette's unsupported-extension error. Never send an HTTP response after acceptance. With `websocket.http.response` present, emit `websocket.http.response.start` then one or more `websocket.http.response.body` events ending with `more_body` false or omitted. Apply the HTTP producer rules and cleanup. Otherwise emit a single pre-accept `websocket.close` (ASGI translates this into 403); close the unused producer without reading it. After consuming `websocket.connect`, a denial is terminal even if its producer or send fails or is cancelled. Propagate the original error after cleanup, as for HTTP emission; do not retry or send a fallback after a failed denial. A denial leaves `is_closed` true with no negotiated subprotocol or WebSocket close code.
 
 ### WEBEVEL-WS-005
 

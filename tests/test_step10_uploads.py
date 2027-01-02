@@ -37,11 +37,9 @@ BODY = (
 async def test_shared_webob_multipart_fields(proto, pytestconfig, method):
     # WebOb 1.8.11 tests/test_request.py::TestRequestCommon::test_POST_multipart.
     upstream = pytestconfig.getoption("--upstream")
-    # Use CRLF for the target envelope without changing the LF in the file payload.
-    framing = b"\n" if upstream else b"\r\n"
     delimiter = b"------------------------------deb95b63e42a"
     payload = b'these are the contents of the file "bar.txt"\n'
-    wire_body = framing.join((
+    wire_body = b"\r\n".join((
         delimiter,
         b'Content-Disposition: form-data; name="foo"',
         b"",
@@ -152,6 +150,8 @@ async def test_split_multipart_replay_and_upload_cursors(proto, fill_only):
 
 @pytest.mark.parametrize("media_type, body", [
     pytest.param("multipart/form-data", BODY, id="missing-boundary"),
+    pytest.param(MEDIA_TYPE, b'--step10\nContent-Disposition: form-data; name="tag"\n\ncaf\xc3\xa9\n--step10--\n',
+                 id="lf-only-envelope"),
     pytest.param(MEDIA_TYPE, BODY.removesuffix(b"--step10--\r\n"), id="missing-terminator"),
     pytest.param(MEDIA_TYPE, TEXT_PART + b"--step10\r\nnot a header\r\n\r\nx\r\n--step10--\r\n",
                  id="malformed-header"),

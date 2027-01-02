@@ -37,9 +37,9 @@ def search(request):
     return Response(json_body={'tags': tags})
 ```
 
-`read_params()` acquires and parses forms but leaves JSON and binary uploads unread. To buffer any body, call `request.body_io.fill()` on WSGI or `await request.body_io.fill()` on ASGI. After filling, access `request.POST`, `request.params` or `request.json_body` directly. Parsing happens synchronously on first access. For large uploads, consume the incoming stream instead.
+`read_params()` acquires forms, including multipart uploads, under the [method and media-type rules](REQUIREMENTS.md#webevel-param-001). For non-forms, it leaves the body unread and `params` contains query values only. To acquire bytes without parsing, call `request.body_io.fill()` on WSGI or `await request.body_io.fill()` on ASGI. After filling, `POST`, `params` and `json_body` parse synchronously on access. Accessing form parameters before acquisition raises `BodyNotBufferedError`. For large bodies that do not need parsing, consume the incoming stream instead.
 
-The request creator also owns [cleanup](REQUIREMENTS.md#webevel-upload-004). Keep the request alive until the response finishes streaming. Call `request.close()` after WSGI iteration or early close. On ASGI, `await request.close()` in `finally` after emission. Also clean up when dispatch fails before emission.
+The request creator also owns [cleanup](REQUIREMENTS.md#webevel-upload-004). Keep the request alive through response iteration. On WSGI, close the response iterable before calling `request.close()`, even if the server closes it before the first pull. On ASGI, `await request.close()` in `finally` after emission. Also clean up when dispatch fails before emission.
 
 ## Documentation
 
