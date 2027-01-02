@@ -365,13 +365,15 @@ async def test_producer_failure_and_cleanup(proto, values, producer_fails, close
     _assert_body_consumed(response)
 
 
+@pytest.mark.parametrize("close_fails", [False, True], ids=["close-ok", "close-error"])
 @pytest.mark.parametrize("at", ["start", "second-body"])
 @http_test
-async def test_asgi_failed_send_preserves_oserror_and_closes(at):
+async def test_asgi_failed_send_preserves_oserror_and_closes(at, close_fails):
     """WEBEVEL-RESP-005, unlike Starlette tests/test_responses.py::
     test_streaming_response_on_client_disconnects: no error translation or caller aclose.
     """
-    primary, cleanup = OSError("send failed"), RuntimeError("close failed")
+    primary = OSError("send failed")
+    cleanup = RuntimeError("close failed") if close_fails else None
     activity, sent, attempts = [], [], []
     payload_acknowledged = False
     failed_attempt, pulls_at_failure = None, None
