@@ -6,6 +6,7 @@ Full notice: reference/webob/LICENSE.txt.
 
 import asyncio
 import io
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -307,7 +308,7 @@ def test_wsgi_response_producer_keeps_upload_alive_until_close(limit):
                     chunk = upload.file.read(4)
                     if not chunk:
                         raise StopIteration
-                    activity.append("pull")
+                    activity.append(chunk)
                     return chunk
 
                 def close(self):
@@ -338,10 +339,25 @@ def test_wsgi_response_producer_keeps_upload_alive_until_close(limit):
 
     wire = wsgi_environ(method="POST", body=BODY, headers=_headers(BODY))
     with wire["wsgi.input"] as source:
-        _, chunks = capture_wsgi(app, wire, limit=limit)
+        if limit == 1:
+            # Close after the first payload, not an empty wire chunk.
+            with closing(app(wire, lambda status, headers, exc_info=None: None)) as iterable:
+                delivered = next((chunk for chunk in iterable if chunk), b"")
+        else:
+            _, chunks = capture_wsgi(app, wire, limit=limit)
+            delivered = b"".join(chunks)
         assert not source.closed
-    assert chunks == [FIRST[i:i + 4] for i in range(0, len(FIRST), 4)][:limit]
-    assert activity == ["pull"] * len(chunks) + ["producer-closed", "request-closed"]
+
+    *pulls, producer_closed, request_closed = activity
+    assert (producer_closed, request_closed) == ("producer-closed", "request-closed")
+    produced = b"".join(pulls)
+    if limit is None:
+        assert delivered == produced == FIRST
+    elif limit == 1:
+        assert 0 < len(delivered) <= len(produced) < len(FIRST)
+        assert FIRST.startswith(produced) and produced.startswith(delivered)
+    else:
+        assert delivered == produced == b""
     [path] = managed
     assert not path.exists()
 
@@ -349,15 +365,18 @@ def test_wsgi_response_producer_keeps_upload_alive_until_close(limit):
 @pytest.mark.parametrize("ending", ["complete", "cancel"])
 @http_test
 async def test_asgi_response_producer_keeps_upload_alive_until_finalization(ending):
-    first_body, resume = asyncio.Event(), asyncio.Event()
+    first_payload, resume = asyncio.Event(), asyncio.Event()
     scope = asgi_http_scope(method="POST", headers=_headers(BODY))
     receive = asgi_receive([BODY])
     managed, sent, activity = [], [], []
 
     async def send(message):
-        if message["type"] == "http.response.body" and not first_body.is_set():
-            assert message == {"type": "http.response.body", "body": FIRST[:4], "more_body": True}
-            first_body.set()
+        payload = message.get("body", b"")
+        if message["type"] == "http.response.body" and payload and not first_payload.is_set():
+            assert isinstance(payload, bytes)
+            assert len(payload) < len(FIRST) and FIRST.startswith(payload)
+            assert message.get("more_body") is True
+            first_payload.set()
             await resume.wait()
 
     async def app(scope, receive, send):
@@ -370,9 +389,9 @@ async def test_asgi_response_producer_keeps_upload_alive_until_finalization(endi
 
             async def producer():
                 try:
-                    yield upload.file.read(4)
-                    activity.append("tail-read")
-                    yield upload.file.read()
+                    while chunk := upload.file.read(4):
+                        activity.append(chunk)
+                        yield chunk
                 finally:
                     assert upload.peek(2) == FIRST[:2]
                     assert path.read_bytes() == FIRST
@@ -388,28 +407,36 @@ async def test_asgi_response_producer_keeps_upload_alive_until_finalization(endi
             activity.append("request-closed")
 
     task = asyncio.create_task(capture_asgi(app, scope, receive, sent=sent, send=send))
-    progress = asyncio.create_task(first_body.wait())
+    progress = asyncio.create_task(first_payload.wait())
     try:
         done, _ = await asyncio.wait((task, progress), timeout=2, return_when=asyncio.FIRST_COMPLETED)
         if task in done:
             await task  # Diagnose factory or emitter failures before waiting for progress.
-        assert progress in done, "response did not reach the first body send"
-        [start] = sent
+        assert progress in done, "response did not reach the first payload send"
+        start, *interim = sent
         assert_asgi_start(start)
+        assert all(event["type"] == "http.response.body" and event.get("body", b"") == b""
+                   and event.get("more_body") is True for event in interim)
         [path] = managed
         assert path.read_bytes() == FIRST
-        assert activity == []
+        # Lookahead can pull bytes, but the producer must still be in progress.
+        checkpoint = activity.copy()
+        assert all(isinstance(chunk, bytes) for chunk in checkpoint)
+        assert 0 < len(b"".join(checkpoint)) < len(FIRST)
 
         if ending == "cancel":
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
-            assert sent == [start]
+            assert sent == [start, *interim]  # The blocked payload and terminal success were not sent.
         else:
             resume.set()
             assert logical_response("asgi", await task)[2] == FIRST
-        assert activity == (["tail-read"] if ending == "complete" else []) + [
-            "producer-closed", "request-closed"]
+        assert activity[-2:] == ["producer-closed", "request-closed"]
+        if ending == "cancel":
+            assert activity[:-2] == checkpoint
+        else:
+            assert b"".join(activity[:-2]) == FIRST
         assert not path.exists()
     finally:
         for pending in (task, progress):

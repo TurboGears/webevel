@@ -570,7 +570,7 @@ async def test_asgi_incomplete_disk_sized_acquisition(ending):
             with pytest.raises(exc.DisconnectionError):
                 await req.body_io.fill()
         else:
-            task = asyncio.create_task(req.body_io.fill())
+            task = asyncio.ensure_future(req.body_io.fill())
             reached_receive = asyncio.create_task(waiting.wait())
             try:
                 await asyncio.wait((task, reached_receive), timeout=2, return_when=asyncio.FIRST_COMPLETED)
