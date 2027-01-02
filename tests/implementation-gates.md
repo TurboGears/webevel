@@ -35,7 +35,7 @@ Standalone `location` is required for redirect construction. Cookie and validato
 ## 16 · Synchronous HTTP construction and metadata
 
 ```bash
-check tests/test_request_core.py -k 'not (multidict_preserves or response_allows_extension or public_imports or blank_constructor_is_protocol_neutral or blank_precedence_and_raw_path_retention or cookies or referer or is_xhr or headers_mapping)'
+check tests/test_request_core.py -k 'not (multidict_preserves or response_allows_extension or public_imports or blank_constructor_is_protocol_neutral or cookies or referer or is_xhr or headers_mapping)'
 check tests/test_step09_metadata.py \
       tests/test_protocol_hidden.py::test_{early_rejection_never_reads_upload,shared_starlette_raw_path} \
       tests/test_request_body_params.py::test_{get_params_multi,invalid_query_encoding_raises_bad_request_without_reads} \
@@ -49,8 +49,7 @@ Support immediate query access, basic media/length metadata and no-I/O cleanup o
 ## 17 · Body I/O and standalone cleanup
 
 ```bash
-check tests/test_step10_body.py tests/test_protocol_hidden.py::test_raw_protocol_entities_are_hidden \
-      tests/test_request_core.py::test_blank_precedence_and_raw_path_retention
+check tests/test_step10_body.py tests/test_protocol_hidden.py::test_raw_protocol_entities_are_hidden
 check tests/test_request_body_params.py::test_{body_bytes,body_io_file_is_file_like,live_stream_is_single_use,filled_body_can_replay_stream,chunked_body_messages,request_copy,blank_constructor_from_http_components,wsgi_live_read_preserves_original_content_length,blank_framing_matches_wsgi,blank_client_calls_app}
 check tests/test_step10_limits.py -k 'not (multipart or request_limit_defaults)'
 ```

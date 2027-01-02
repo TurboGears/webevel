@@ -4,6 +4,10 @@ from ._response import BodyConsumedError as BodyConsumedError
 from ._response import Response as _Response
 
 
+class BodyNotBufferedError(RuntimeError):
+    """The incoming body has not been buffered."""
+
+
 class HTTPException(_Response, Exception):
     """An HTTP response that can also be raised and caught."""
 

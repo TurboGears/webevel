@@ -175,6 +175,26 @@ def test_shared_blank_quoted_mount_and_relative_url(blank_comparison):
         assert req.relative_url("a") == "http://localhost/%C3%AB/a"
 
 
+@pytest.mark.parametrize("mount, reference, resolved", [
+    ("/admin/", "edit", "/admin//edit"),
+    ("/", "./edit", "//edit"),
+    ("/admin", "edit//history?rev=2#latest", "/admin/edit//history?rev=2#latest"),
+], ids=["trailing-mount-slash", "leading-empty-segment", "relative-empty-segment"])
+def test_shared_blank_relative_url_preserves_empty_segments(blank_comparison, mount, reference, resolved):
+    with blank_comparison("/users", base_url=f"https://example.com{mount}") as req:
+        assert req.path_url == f"https://example.com{mount}/users"
+        assert req.relative_url(reference) == f"https://example.com{resolved}"
+
+
+@pytest.mark.parametrize("reference, resolved", [
+    ("//cdn.example/assets/../app.css", "https://cdn.example/app.css"),
+    ("http://cdn.example//assets/../app.css?v=2#top", "http://cdn.example//app.css?v=2#top"),
+], ids=["network-path", "absolute-http"])
+def test_shared_blank_relative_url_normalizes_authority_path(blank_comparison, reference, resolved):
+    with blank_comparison("/page", base_url="https://example.com") as req:
+        assert req.relative_url(reference) == resolved
+
+
 @pytest.mark.parametrize("path, decoded, quoted", [
     ("/_.-~!$&'()*+,;=:@/bar", "/_.-~!$&'()*+,;=:@/bar", "/_.-~!$&'()*+,;=:@/bar"),
     ("/[]/bar", "/[]/bar", "/%5B%5D/bar"),
