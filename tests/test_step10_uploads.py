@@ -14,6 +14,7 @@ import pytest
 from conftest import (asgi_http_scope, asgi_receive, assert_asgi_start, capture_asgi,
                       capture_wsgi, construct_asgi_request, http_test, logical_response,
                       make_request, webob_request, wsgi_environ)
+from test_request_body_params import _body_reads
 from webevel import Request, Response, exc
 
 
@@ -241,9 +242,12 @@ async def test_materialize_full_upload_and_preserve_explicit_destinations(proto,
 
 @http_test
 async def test_drop_and_copy_close_keep_other_upload_views_alive(proto):
-    async with make_request(proto, body=BODY, method="POST", headers=_headers(BODY)) as (req, wire):
+    async with make_request(proto, body=BODY, method="POST", query_string="tag=query",
+                            headers=_headers(BODY)) as (req, wire):
         await _acquire(proto, req)
+        reads = _body_reads(proto, wire)
         original = req.POST["a"]
+        assert req.params.getall("tag") == ["query", "café", ""]
         original_path = original.materialize()
         copied, remaining = req.copy(), req.copy()
         closed_copy = copied.POST["a"].file
@@ -262,6 +266,9 @@ async def test_drop_and_copy_close_keep_other_upload_views_alive(proto):
             assert await copied.close() is None
         with pytest.raises(exc.BodyConsumedError):
             _ = req.POST
+        with pytest.raises(exc.BodyConsumedError):
+            _ = req.params
+        assert _body_reads(proto, wire) == reads
         # The contract does not specify the exception type for a released view.
         with pytest.raises(Exception):
             closed_copy.read(1)

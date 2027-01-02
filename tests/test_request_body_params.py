@@ -180,14 +180,19 @@ async def test_json_body_array(proto):
 @http_test
 async def test_filled_body_can_replay_stream(proto):
     async with make_request(proto, method="POST", body=b"abc",
-                            headers={"Content-Type": "text/plain", "Content-Length": "3"}) as (req, _):
+                            headers={"Content-Type": "text/plain", "Content-Length": "3"}) as (req, wire):
         await _fill(proto, req)
-        assert req.body == b"abc"
+        reads = _body_reads(proto, wire)
+        cursor = req.body_io.file
+        assert cursor.read(1) == b"a"
         for _ in range(2):
             if proto == "wsgi":
                 assert b"".join(req.body_io.stream) == b"abc"
             else:
                 assert b"".join([chunk async for chunk in req.body_io.stream]) == b"abc"
+        assert cursor.read() == b"bc"
+        assert req.body == b"abc"
+        assert _body_reads(proto, wire) == reads
 
 
 @http_test

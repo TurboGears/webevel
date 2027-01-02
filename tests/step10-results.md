@@ -1,12 +1,12 @@
 # Step 10 run results
 
-Baseline: [`72cf7bb`](https://github.com/TurboGears/webevel/tree/72cf7bb), with **734** target nodes (**20 passed, 714 stub failures**) and **363** passing adapted reference nodes. The current [node index](coverage.md#step-10-body-uploads-limits-and-incoming-disconnects) adds evidence without changing the historical ledger. The [source map](step10-provenance.md) distinguishes shared assertions from intentional differences.
+Baseline: [`72cf7bb`](https://github.com/TurboGears/webevel/tree/72cf7bb), with **734** target nodes (**20 passed, 714 stub failures**) and **363** passing adapted reference nodes. All **906** node IDs from the published [`ae74981`](https://github.com/TurboGears/webevel/tree/ae74981b5d137ceae9a7bd951258f2b422b1c029) collection are retained; the current collection adds two direct-reader disconnect nodes. The [node index](coverage.md#step-10-body-uploads-limits-and-incoming-disconnects) maps the current evidence without changing the historical ledger. The [source map](step10-provenance.md) distinguishes shared assertions from intentional differences.
 
 ## Reproduction
 
 Use the separate environments and clone verification in the [test README](README.md#how-to-run). These runs used Python **3.10.20** with pytest **8.4.2** on the target, and Python **3.12.3** with pytest **9.1.1**, WebOb **1.8.11** and Starlette **1.11.2** for references. Both clean reference clones matched the README's exact revisions. The isolated target import resolved to the installed `lib/python3.10/site-packages/webevel/__init__.py`; neither reference package was installed there.
 
-From the webevel checkout, in Bash:
+From the webevel checkout, in Bash (the first five commands after the `focus` definition are earlier pinpoint checks):
 
 ```sh
 focus=(tests/test_step10_{body,limits,uploads}.py
@@ -21,6 +21,11 @@ focus=(tests/test_step10_{body,limits,uploads}.py
 "$local_env/bin/python" -m pytest -q --tb=short tests/test_step10_{body,limits}.py \
     -k 'test_shared_webob_buffered_copy or test_oversized_declaration_respects_total_cap_setting or test_multipart_field_limit_precedes_utf8_decoding'
 "$refs/env/bin/python" -m pytest -q tests/test_step10_uploads.py --upstream -k test_shared_webob_multipart_fields
+"$local_env/bin/python" -m pytest -q --tb=short \
+    tests/test_request_body_params.py::test_filled_body_can_replay_stream \
+    tests/test_step10_body.py::test_direct_reader_reports_premature_disconnect \
+    tests/test_step10_body.py::test_response_body_producer_replacement \
+    tests/test_step10_uploads.py::test_drop_and_copy_close_keep_other_upload_views_alive
 "$local_env/bin/python" -m pytest --collect-only -q "${focus[@]}"
 "$local_env/bin/python" -m pytest -q --tb=short "${focus[@]}"
 "$local_env/bin/python" -m pytest -q tests/test_http_harness.py
@@ -37,15 +42,16 @@ focus=(tests/test_step10_{body,limits,uploads}.py
 | ASGI final event with underdeclared length | **1 failed** at the synchronous ASGI construction guard. | 1 |
 | Buffered copy and limit precedence target | **11 failed, 119 deselected**, all at request construction stubs. | 1 |
 | Shared WebOb multipart | **8 passed, 31 deselected** (one WebOb deprecation warning). | 0 |
-| Focused target collection | **176**: 52 body, 78 limits, 39 uploads, seven framing/JSON cases (four retain baseline IDs). | 0 |
-| Focused target | **176 failed**, all at the missing public API or stubs. | 1 |
+| Buffered cursor replay, direct disconnect, producer replacement and warm upload parameters | **12 failed** at request or response construction stubs. | 1 |
+| Focused target collection | **178**: 54 body, 78 limits, 39 uploads, seven framing/JSON cases (four retain baseline IDs). | 0 |
+| Focused target | **178 failed**, all at the missing public API or stubs. | 1 |
 | Independent HTTP harness | **20 passed**. | 0 |
-| Full default collection | **906**: all 734 baseline IDs retained, 172 new (169 in the three new modules plus three `blank()` framing variants). | 0 |
-| Full default target | **20 passed, 886 failed**. No collection or fixture errors, skips or xfails. | 1 |
-| Focused adapted references | **35 passed, 141 deselected** (21 WebOb, 14 Starlette; one WebOb deprecation warning). | 0 |
-| Combined adapted references | **398 passed, 508 deselected** (51 WebOb deprecation warnings). | 0 |
+| Full default collection | **908**: all 734 starting IDs retained, 174 new (171 in the three step 10 modules plus three `blank()` framing variants). | 0 |
+| Full default target | **20 passed, 888 failed**. No collection or fixture errors, skips or xfails. | 1 |
+| Focused adapted references | **35 passed, 143 deselected** (21 WebOb, 14 Starlette; one WebOb deprecation warning). | 0 |
+| Combined adapted references | **398 passed, 510 deselected** (51 WebOb deprecation warnings). | 0 |
 
-The current coverage index expands to 181 distinct collected IDs: all 176 focused nodes plus five previously indexed replay, live-stream and ASGI framing nodes.
+The current coverage index expands to 183 distinct collected IDs: all 178 focused nodes plus five previously indexed replay, live-stream and ASGI framing nodes.
 
 The original source checks were rerun with the installed releases from outside both clones. The WebOb selector includes the unadapted `test_body_file_seekable_input_is_seekable` (wrapper identity); the Starlette run includes the original second-reader case so the divergence has a checked baseline. Passing originals are not webevel coverage.
 
@@ -67,8 +73,8 @@ Each row counts the first observed failure per node, not behavior after that blo
 
 | First missing API or stub | Baseline IDs | New IDs | Full | Focused |
 | --- | ---: | ---: | ---: | ---: |
-| `Request.from_wsgi()` raises `NotImplementedError` | 290 | 79 | 369 | 80 |
-| `Request.from_asgi()` returns a coroutine, rejected by the ordinary sync guard | 301 | 39 | 340 | 40 |
+| `Request.from_wsgi()` raises `NotImplementedError` | 290 | 80 | 370 | 81 |
+| `Request.from_asgi()` returns a coroutine, rejected by the ordinary sync guard | 301 | 40 | 341 | 41 |
 | Subclass `Request.from_asgi()` returns a coroutine, rejected by a sync guard | 4 | 41 | 45 | 41 |
 | `Request.blank()` raises `NotImplementedError` | 28 | 6 | 34 | 8 |
 | `Response()` raises `NotImplementedError` | 73 | 6 | 79 | 6 |
@@ -76,7 +82,7 @@ Each row counts the first observed failure per node, not behavior after that blo
 | `HTTPMovedPermanently` missing | 1 | 0 | 1 | 0 |
 | `BodyIO`, `MultiDict`, `REQUEST_STATE` or `BodyNotBufferedError` import missing | 5 | 0 | 5 | 0 |
 | `Request.MAX_BUFFERED_BODY_SIZE` missing | 0 | 1 | 1 | 1 |
-| **Total failures** | **714** | **172** | **886** | **176** |
+| **Total failures** | **714** | **174** | **888** | **178** |
 
 For the focused selection, framing and the shared synthetic body hit `Request.blank()`; producer replacement hits `Response()`. The limit-default case hits the missing class attribute; other limit nodes hit the WSGI factory or limited-subclass ASGI guard. All remaining focused nodes hit the factory for the target adapter. The staged implementation still has to exercise the assertions beyond those first blockers.
 

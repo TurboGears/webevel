@@ -460,6 +460,41 @@ async def test_partial_read_reserves_source_across_copies(proto):
 
 
 @http_test
+async def test_direct_reader_reports_premature_disconnect(proto):
+    if proto == "wsgi":
+        source = make_request(proto, method="POST", body=b"a", headers={"Content-Length": "2"})
+    else:
+        source = _asgi_body_events([
+            {"body": b"a", "more_body": True},
+            {"type": "http.disconnect"},
+        ], length="2")
+    async with source as (req, wire):
+        io = req.body_io
+        assert _body_reads(proto, wire) == 0
+        if proto == "wsgi":
+            reader = io.file
+            assert reader.read(1) == b"a"
+            with pytest.raises(exc.DisconnectionError):
+                reader.read(1)
+        else:
+            reader = aiter(io.stream)
+            assert await anext(reader) == b"a"
+            assert wire[1].calls == 1
+            with pytest.raises(exc.DisconnectionError):
+                await anext(reader)
+            assert wire[1].calls == 2
+        reads = _body_reads(proto, wire)
+        _assert_body_state(io, proto, "consumed")
+        with pytest.raises(exc.BodyConsumedError):
+            _ = req.body
+        with pytest.raises(exc.BodyConsumedError):
+            await _call(proto, io.fill)
+        with pytest.raises(exc.BodyConsumedError):
+            await _drain(proto, io.stream)
+        assert _body_reads(proto, wire) == reads
+
+
+@http_test
 async def test_body_stream_rejects_wrong_iteration_mode(proto):
     async with make_request(proto, body=b"abc", headers={"Content-Length": "3"}) as (req, wire):
         with pytest.raises(TypeError):
@@ -482,8 +517,10 @@ async def test_response_body_producer_replacement(proto, finish):
     res.text = "new"
     assert res.body == b"new"
 
-    activity = []
-    res.body_io.stream = _SyncProducer(activity) if proto == "wsgi" else _AsyncProducer(activity)
+    activity, candidate_activity = [], []
+    producer = _SyncProducer if proto == "wsgi" else _AsyncProducer
+    res.body_io.stream = producer(activity)
+    candidate = producer(candidate_activity)
     _assert_body_state(res.body_io, proto, "live")
     with pytest.raises(exc.BodyNotBufferedError):
         _ = res.body_io.file
@@ -495,6 +532,8 @@ async def test_response_body_producer_replacement(proto, finish):
         res.json_body = {"premature": True}
     with pytest.raises(RuntimeError):
         res.body_io.stream = [b"premature"]
+    with pytest.raises(RuntimeError):
+        res.body_io.stream = candidate
     _assert_body_state(res.body_io, proto, "live")
     assert activity == []
 
@@ -526,6 +565,7 @@ async def test_response_body_producer_replacement(proto, finish):
     res.body = b"replacement"
     _assert_body_state(res.body_io, "wsgi", "buffered")
     assert res.body == b"replacement"
+    assert candidate_activity == []
 
 
 @pytest.mark.parametrize("size", [SPOOL_THRESHOLD, SPOOL_THRESHOLD + 1], ids=["at-threshold", "over-threshold"])
