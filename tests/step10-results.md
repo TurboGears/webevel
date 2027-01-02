@@ -86,7 +86,7 @@ Each row counts the first observed failure per node, not behavior after that blo
 
 For the focused selection, framing and the shared synthetic body hit `Request.blank()`; producer replacement hits `Response()`. The limit-default case hits the missing class attribute; other limit nodes hit the WSGI factory or limited-subclass ASGI guard. All remaining focused nodes hit the factory for the target adapter. The staged implementation still has to exercise the assertions beyond those first blockers.
 
-## Current run: WSGI live framing and started-producer disposal
+## WSGI live framing and started-producer disposal
 
 The isolated Python 3.10 target and pinned Python 3.12 reference environments used the same versions and clone revisions listed above. Run these four nodes first, then repeat the focused and full commands above with the extended focus selection:
 
@@ -115,3 +115,14 @@ focus+=("$live")
 JUnit traces show `Request.from_wsgi()` as the first blocker for **83 focused** and **372 full** nodes, up by two in each run. All other first-blocker counts match the earlier table, including the `Response()` failures for started-drop. The updated index covers 185 distinct IDs: all 180 focused nodes plus the same five previously indexed nodes.
 
 Public coverage does not verify physical storage, executor ordering, backing-store sharing or the removal of an incomplete destination after a mid-write error. The materialization cases verify success, collision handling and cleanup after parse failure. The [review gates](coverage.md#integration-and-review-evidence) for 17 and 19 remain pending. Generic response/error/emission coverage and TG integration remain separate gates.
+
+## Response-lifetime cursor cleanup
+
+```sh
+"$local_env/bin/python" -m pytest -q --tb=short tests/test_step10_uploads.py \
+    -k response_producer_keeps_upload
+```
+
+All five variants still stop at the request factory stubs. An in-process stand-in that removes the temporary file without closing its cursor passed all five variants before the change and failed all five after it. A stand-in that rejects seeks but still permits reads also failed all five. A stand-in that closes the cursor passed all five. These stand-ins are not part of the suite.
+
+The full collection retained the same 910 IDs. The target still had 20 harness passes and 890 failures at existing stubs or missing public APIs, including all 180 focused cases. The pinned references still passed 35 focused and 398 combined cases.

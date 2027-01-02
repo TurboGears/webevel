@@ -304,15 +304,16 @@ def test_wsgi_response_producer_keeps_upload_alive_until_close(limit):
         try:
             req.read_params()
             upload = req.POST["a"]
+            cursor = upload.file
             path = upload.materialize()
-            managed.append(path)
+            managed.append((path, cursor))
 
             class Producer:
                 def __iter__(self):
                     return self
 
                 def __next__(self):
-                    chunk = upload.file.read(4)
+                    chunk = cursor.read(4)
                     if not chunk:
                         raise StopIteration
                     activity.append(chunk)
@@ -370,8 +371,8 @@ def test_wsgi_response_producer_keeps_upload_alive_until_close(limit):
         assert FIRST.startswith(produced) and produced.startswith(delivered)
     else:
         assert delivered == produced == b""
-    [path] = managed
-    assert not path.exists()
+    [(path, cursor)] = managed
+    _assert_upload_released(path, cursor)
 
 
 @pytest.mark.parametrize("ending", ["complete", "cancel"])
@@ -396,12 +397,13 @@ async def test_asgi_response_producer_keeps_upload_alive_until_finalization(endi
         try:
             await req.read_params()
             upload = req.POST["a"]
+            cursor = upload.file
             path = upload.materialize()
-            managed.append(path)
+            managed.append((path, cursor))
 
             async def producer():
                 try:
-                    while chunk := upload.file.read(4):
+                    while chunk := cursor.read(4):
                         activity.append(chunk)
                         yield chunk
                 finally:
@@ -429,7 +431,7 @@ async def test_asgi_response_producer_keeps_upload_alive_until_finalization(endi
         assert_asgi_start(start)
         assert all(event["type"] == "http.response.body" and event.get("body", b"") == b""
                    and event.get("more_body") is True for event in interim)
-        [path] = managed
+        [(path, cursor)] = managed
         assert path.read_bytes() == FIRST
         # Lookahead can pull bytes, but the producer must still be in progress.
         checkpoint = activity.copy()
@@ -449,12 +451,21 @@ async def test_asgi_response_producer_keeps_upload_alive_until_finalization(endi
             assert activity[:-2] == checkpoint
         else:
             assert b"".join(activity[:-2]) == FIRST
-        assert not path.exists()
+        _assert_upload_released(path, cursor)
     finally:
         for pending in (task, progress):
             if not pending.done():
                 pending.cancel()
         await asyncio.gather(task, progress, return_exceptions=True)
+
+
+def _assert_upload_released(path, cursor):
+    assert not path.exists()
+    # EOF is not rejection, and rejecting a rewind must not skip the read check.
+    with pytest.raises(Exception):
+        cursor.seek(0)
+    with pytest.raises(Exception):
+        cursor.read(1)
 
 
 async def _assert_multipart(proto, req, reads, fill_only):
