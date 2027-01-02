@@ -1,14 +1,16 @@
 """Protocol-independent HTTP request metadata."""
 
+import json
 import re
 from copy import copy
 from io import BytesIO
 from ipaddress import IPv6Address
 from urllib.parse import parse_qsl, quote, unquote_to_bytes, urlencode, urlsplit
 
+from ._body import BodyIO, _parse_content_length
 from ._collections import MultiDict, _Headers, _Params
 from ._response import _charset_param, _replace_charset, _set_header
-from .exc import BodyNotBufferedError, HTTPBadRequest
+from .exc import HTTPBadRequest
 
 REQUEST_STATE = 'webevel.state'
 _PATH_SAFE = "/~!$&'()*+,;=:@"
@@ -26,6 +28,7 @@ class Request:
     """HTTP request metadata, available before acquiring the incoming body."""
 
     TRUST_PROXY = True
+    MAX_BUFFERED_BODY_SIZE = 1024 ** 3
     url_encoding = 'UTF-8'
     websocket = None
     _state_snapshot = None
@@ -114,6 +117,8 @@ class Request:
 
     def copy(self):
         clone = copy(self)
+        clone._body_io = self.body_io._copy()
+        clone._owns_body = False
         clone._headers = _Headers(self._headers.items())
         if self._query is not None and self._query._changed:
             clone._query_text = self.query_string
@@ -126,10 +131,7 @@ class Request:
         return clone
 
     def close(self):
-        if self._is_asgi:
-            return self._close_asgi()
-        # Release only this reference; the transport or another copy may own the source.
-        self._source = None
+        return self.body_io._close_owner() if self._owns_body else self.body_io.drop()
 
     @property
     def headers(self):
@@ -148,8 +150,24 @@ class Request:
         return super().__getattribute__(name)
 
     @property
+    def body_io(self):
+        return self._body_io
+
+    @property
     def body(self):
-        raise BodyNotBufferedError('The request body has not been buffered')
+        return self.body_io._buffered_bytes()
+
+    @property
+    def text(self):
+        return self.body.decode(self.charset)
+
+    @property
+    def json_body(self):
+        body = self.body
+        try:
+            return json.loads(body)
+        except ValueError as exc:
+            raise HTTPBadRequest('Invalid JSON body') from exc
 
     @property
     def server_name(self):
@@ -292,12 +310,16 @@ class Request:
 
     @property
     def POST(self):
-        if self.method not in ('GET', 'HEAD'):
-            media_type = self.content_type
-            if media_type in ('application/x-www-form-urlencoded', 'multipart/form-data') or (
-                    self.method == 'POST' and not media_type):
-                raise BodyNotBufferedError('The request body has not been buffered')
+        if self._has_form_body():
+            self.body_io._check_buffered()
+            raise NotImplementedError
         return _Params({})
+
+    def read_params(self):
+        if self.body_io.is_async:
+            return self._read_params_async()
+        if self._has_form_body():
+            self.body_io.fill()
 
     @property
     def params(self):
@@ -334,19 +356,7 @@ class Request:
 
     @property
     def content_length(self):
-        lengths = self.headers.getall('Content-Length')
-        if not lengths:
-            return None
-        values = [value.strip(' \t') for field in lengths for value in field.split(',')]
-        if not all(re.fullmatch(r'[0-9]+', value) for value in values):
-            raise HTTPBadRequest('Invalid Content-Length')
-        try:
-            length = int(values[0])
-            if any(int(value) != length for value in values[1:]):
-                raise HTTPBadRequest('Conflicting Content-Length values')
-        except ValueError as exc:
-            raise HTTPBadRequest('Invalid Content-Length') from exc
-        return length
+        return _parse_content_length(self.headers.getall('Content-Length'))
 
     @content_length.setter
     def content_length(self, value):
@@ -368,13 +378,21 @@ class Request:
         req._mount, req._path_info, req._raw_path = mount, path, raw_path
         req._query_text, req._query = query, None
         req._headers, req._state = headers, state
-        # Retain transport framing independently of editable HTTP fields.
-        req._source, req._original_lengths = source, original_lengths
-        req._input_terminated, req._is_asgi = input_terminated, is_asgi
+        req._body_io = BodyIO._incoming(source, original_lengths, input_terminated, is_asgi,
+                                        cls.MAX_BUFFERED_BODY_SIZE)
+        req._owns_body = True
         return req
 
-    async def _close_asgi(self):
-        self._source = None
+    async def _read_params_async(self):
+        if self._has_form_body():
+            await self.body_io.fill()
+
+    def _has_form_body(self):
+        if self.method in ('GET', 'HEAD'):
+            return False
+        media_type = self.content_type
+        return (media_type in ('application/x-www-form-urlencoded', 'multipart/form-data')
+                or (self.method == 'POST' and not media_type))
 
     def _routing_text(self, value):
         if isinstance(value, bytes):

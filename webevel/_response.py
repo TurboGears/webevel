@@ -3,8 +3,8 @@
 import json
 import re
 from email.message import Message
-from io import BufferedReader, BytesIO
 
+from ._body import BodyIO
 from ._collections import _Headers
 
 _OMITTED = object()
@@ -177,6 +177,7 @@ class Response:
 
     @body.setter
     def body(self, value):
+        self.body_io._check_replaceable()
         self.body_io._replace(_encode_body(value, self.charset))
 
     @property
@@ -195,6 +196,7 @@ class Response:
 
     @json_body.setter
     def json_body(self, value):
+        self.body_io._check_replaceable()
         self.body = json.dumps(value).encode('UTF-8')
         index = self._headers._last_index('Content-Type')
         # Only the original inferred field may change; raw edits can explicitly
@@ -216,63 +218,6 @@ class Response:
         return b''
 
 
-class BodyIO:
-    """Storage, replay and disposal of materialized body bytes."""
-
-    def __init__(self):
-        self._data = None
-        self._file = None
-
-    @property
-    def is_async(self):
-        return False
-
-    @property
-    def is_buffered(self):
-        return self._data is not None
-
-    @property
-    def is_streaming(self):
-        return False
-
-    @property
-    def is_consumed(self):
-        return self._data is None
-
-    @property
-    def file(self):
-        data = self._buffered_bytes()
-        if self._file is None or self._file.closed:
-            self._file = BufferedReader(BytesIO(data))
-        return self._file
-
-    @property
-    def stream(self):
-        return (self._buffered_bytes(),)
-
-    def fill(self):
-        self._buffered_bytes()
-
-    def peek(self, n):
-        if n < 0:
-            raise ValueError('Peek size must not be negative')
-        return self._buffered_bytes()[:n]
-
-    def drop(self):
-        self._replace(None)
-
-    def _buffered_bytes(self):
-        if self.is_consumed:
-            raise BodyConsumedError('The body has been consumed')
-        return self._data
-
-    def _replace(self, data):
-        if self._file is not None:
-            self._file.close()
-            self._file = None
-        self._data = data
-
-
 class _ResponseBodyIO(BodyIO):
     def __init__(self, headers):
         super().__init__()
@@ -281,23 +226,27 @@ class _ResponseBodyIO(BodyIO):
 
     @BodyIO.stream.setter
     def stream(self, value):
-        if not isinstance(value, (list, tuple)):
-            raise NotImplementedError('Live response producers are not supported')
-        charset = _charset_param(self._headers.get('Content-Type'))
-        self._replace(b''.join(_encode_body(chunk, charset) for chunk in value))
+        self._check_replaceable()
+        if isinstance(value, (list, tuple)):
+            charset = _charset_param(self._headers.get('Content-Type'))
+            self._replace(b''.join(_encode_body(chunk, charset) for chunk in value))
+        else:
+            self._replace_producer(value, self._encode)
+            _set_header(self._headers, 'Content-Length', None)
 
-    def _replace(self, data):
-        super()._replace(data)
-        length = None if data is None else str(len(data))
-        if length is not None:
-            existing = self._headers.getall('Content-Length')
-            if len(existing) == 1 and existing[0] and (existing[0].lstrip('0') or '0') == length:
-                return
+    def _encode(self, chunk):
+        return _encode_body(chunk, _charset_param(self._headers.get('Content-Type')))
+
+    def _release(self):
+        super()._release()
+        _set_header(self._headers, 'Content-Length', None)
+
+    def _filled(self, size):
+        length = str(size)
+        existing = self._headers.getall('Content-Length')
+        if len(existing) == 1 and existing[0] and (existing[0].lstrip('0') or '0') == length:
+            return
         _set_header(self._headers, 'Content-Length', length)
-
-
-class BodyConsumedError(RuntimeError):
-    """The complete body is no longer available."""
 
 
 def _encode_body(value, charset):

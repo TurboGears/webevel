@@ -39,6 +39,8 @@ def search(request):
 
 `read_params()` acquires forms, including multipart uploads, under the [method and media-type rules](REQUIREMENTS.md#webevel-param-001). For non-forms, it leaves the body unread and `params` contains query values only. To acquire bytes without parsing, call `request.body_io.fill()` on WSGI or `await request.body_io.fill()` on ASGI. After filling, `POST`, `params` and `json_body` parse synchronously on access. Accessing form parameters before acquisition raises `BodyNotBufferedError`. For large bodies that do not need parsing, consume the incoming stream instead.
 
+Use an `asyncio` ASGI worker when buffering request bodies that may exceed 1 MiB. Above 1 MiB, [buffering spills to disk](REQUIREMENTS.md#body-io) using Python’s shared `asyncio` thread pool, which is not available on Trio. Direct incoming streaming does not use this spool.
+
 The request creator also owns [cleanup](REQUIREMENTS.md#webevel-upload-004). Keep the request alive through response iteration. On WSGI, close the response iterable before calling `request.close()`, even if the server closes it before the first pull. On ASGI, `await request.close()` in `finally` after emission. Also clean up when dispatch fails before emission.
 
 ## Documentation
