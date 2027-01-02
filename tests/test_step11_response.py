@@ -365,10 +365,13 @@ def test_shared_webob_cookie_append_and_overwrite(webob_response):
     response = webob_response()
     response.set_cookie('x', 'test')
     assert response.headers.getall('Set-Cookie') == ['x=test; Path=/']
+    response.set_cookie('other', 'keep')
     response.set_cookie('x', '2', overwrite=True)
-    assert response.headers.getall('Set-Cookie') == ['x=2; Path=/']
+    assert response.headers.getall('Set-Cookie') == ['other=keep; Path=/', 'x=2; Path=/']
     response.set_cookie('foo', 'foo', httponly=True)
-    assert response.headers.getall('Set-Cookie') == ['x=2; Path=/', 'foo=foo; Path=/; HttpOnly']
+    assert response.headers.getall('Set-Cookie') == [
+        'other=keep; Path=/', 'x=2; Path=/', 'foo=foo; Path=/; HttpOnly',
+    ]
 
 
 # WebOb: test_set_cookie_expires_is_None_and_max_age_is_int and the pinned

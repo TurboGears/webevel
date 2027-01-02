@@ -119,11 +119,12 @@ async def test_length_and_suppression_precedence(proto, method, status, code, so
 async def test_replacing_body_with_lazy_producer_invalidates_explicit_length(proto):
     """WEBEVEL-RESP-003: an explicit length applies only to its original body."""
     response = Response(b"old")
-    response.headers["Content-Length"] = "3"
+    response.headers["Content-Length"] = "19"
+    assert [value for name, value in response.headerlist if name.lower() == "content-length"] == ["19"]
     activity = []
     response.body_io.stream = _producer(proto, [b"replacement"], activity)
-    assert response.content_length is None
     assert all(name.lower() != "content-length" for name, _ in response.headerlist)
+    assert response.content_length is None
     assert activity == []
     headers, chunks = await _emit(proto, response, "GET", "200 OK", 200)
     _assert_wire_length(proto, headers, None)
@@ -333,7 +334,11 @@ async def test_producer_failure_and_cleanup(proto, values, producer_fails, close
             observed_error = close_error
         assert isinstance(observed_error, error_type), observed_error
         assert close_error is None or (cleanup_only and iteration_error is None), close_error
-        assert (emitted or b"").startswith(b"".join(sent))
+        delivered = b"".join(sent)
+        if iteration_error is None:
+            assert delivered == emitted
+        else:
+            assert (emitted or b"").startswith(delivered)
         assert len(starts) <= 1
         if starts and emitted is not None:
             assert starts[0][0] == "200 OK"
