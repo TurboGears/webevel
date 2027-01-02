@@ -9,7 +9,8 @@ from ._header_values import _QUOTED, _TOKEN
 
 _COOKIE_OCTET_CHARS = r'\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e'
 _COOKIE_OCTETS = rf'[{_COOKIE_OCTET_CHARS}]*'
-_COOKIE_PAIR = re.compile(rf'(?:^|[; \t]+)({_TOKEN})[ \t]*=[ \t]*({_QUOTED}|{_COOKIE_OCTETS})(?=$|[; \t])')
+# Check the boundary without rescanning delimiter runs when a pair fails to match.
+_COOKIE_PAIR = re.compile(rf'(?:^|(?<=[; \t]))({_TOKEN})[ \t]*=[ \t]*({_QUOTED}|{_COOKIE_OCTETS})(?=$|[; \t])')
 _COOKIE_ESCAPE = re.compile(r'\\([0-3][0-7]{2}|.)')
 _COOKIE_ATTRIBUTES = {'path', 'domain', 'comment', 'max-age', 'expires', 'secure', 'httponly', 'samesite'}
 

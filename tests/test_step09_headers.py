@@ -540,6 +540,13 @@ async def test_shared_webob_cookie_refresh(webob_headers_request):
         assert request.cookies == {}
 
 
+@http_test
+async def test_cookie_recovers_after_malformed_pair(proto):
+    raw = 'first=one; \tbad{=skip next=two\tlast=three;end=four'
+    async with make_request(proto, headers={'Cookie': raw}) as (request, _):
+        assert request.cookies == {'first': 'one', 'next': 'two', 'last': 'three', 'end': 'four'}
+
+
 # Edge inputs in Starlette's suite are derived from Tornado.
 @pytest.mark.parametrize('pairs,expected', [
     pytest.param([('Cookie', r'mycookie="Hello\054 cookies!"')], {'mycookie': 'Hello, cookies!'}, id='quoted'),
