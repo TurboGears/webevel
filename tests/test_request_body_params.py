@@ -412,6 +412,22 @@ async def test_form_content_length_change_preserves_transport_boundary(proto):
             assert list(req.POST.items()) == [("a", "1"), ("tail", "2")]
 
 
+@pytest.mark.parametrize("reader", ["file", "stream"])
+@http_test
+async def test_wsgi_live_read_preserves_original_content_length(reader):
+    async with make_request("wsgi", method="POST", body=b"abTAIL",
+                            headers={"Content-Length": "2"}) as (req, wire):
+        assert req.content_length == 2
+        req.headers["Content-Length"] = "1"
+        assert req.content_length == 1
+        assert wire["wsgi.input"].reads == 0
+        if reader == "file":
+            assert req.body_io.file.read() == b"ab"
+        else:
+            assert b"".join(req.body_io.stream) == b"ab"
+        assert wire["wsgi.input"].read() == b"TAIL"
+
+
 @pytest.mark.parametrize("length, expected", [
     pytest.param("2", b"ab", id="overlong"),
     pytest.param("5", None, id="short"),

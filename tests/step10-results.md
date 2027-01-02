@@ -1,8 +1,8 @@
 # Step 10 run results
 
-Baseline: [`72cf7bb`](https://github.com/TurboGears/webevel/tree/72cf7bb), with **734** target nodes (**20 passed, 714 stub failures**) and **363** passing adapted reference nodes. All **906** node IDs from the published [`ae74981`](https://github.com/TurboGears/webevel/tree/ae74981b5d137ceae9a7bd951258f2b422b1c029) collection are retained; the current collection adds two direct-reader disconnect nodes. The [node index](coverage.md#step-10-body-uploads-limits-and-incoming-disconnects) maps the current evidence without changing the historical ledger. The [source map](step10-provenance.md) distinguishes shared assertions from intentional differences.
+Baseline: [`72cf7bb`](https://github.com/TurboGears/webevel/tree/72cf7bb), with **734** target nodes (**20 passed, 714 stub failures**) and **363** passing adapted reference nodes. All **906** node IDs from the published [`ae74981`](https://github.com/TurboGears/webevel/tree/ae74981b5d137ceae9a7bd951258f2b422b1c029) collection are retained. The next run added two direct-reader disconnect nodes (**908**); the current run adds two WSGI live-reader framing nodes (**910**). The [node index](coverage.md#step-10-body-uploads-limits-and-incoming-disconnects) maps the current evidence without changing the historical ledger. The [source map](step10-provenance.md) distinguishes shared assertions from intentional differences.
 
-## Reproduction
+## Earlier run and reproduction
 
 Use the separate environments and clone verification in the [test README](README.md#how-to-run). These runs used Python **3.10.20** with pytest **8.4.2** on the target, and Python **3.12.3** with pytest **9.1.1**, WebOb **1.8.11** and Starlette **1.11.2** for references. Both clean reference clones matched the README's exact revisions. The isolated target import resolved to the installed `lib/python3.10/site-packages/webevel/__init__.py`; neither reference package was installed there.
 
@@ -51,7 +51,7 @@ focus=(tests/test_step10_{body,limits,uploads}.py
 | Focused adapted references | **35 passed, 143 deselected** (21 WebOb, 14 Starlette; one WebOb deprecation warning). | 0 |
 | Combined adapted references | **398 passed, 510 deselected** (51 WebOb deprecation warnings). | 0 |
 
-The current coverage index expands to 183 distinct collected IDs: all 178 focused nodes plus five previously indexed replay, live-stream and ASGI framing nodes.
+At that checkpoint, the coverage index expanded to 183 distinct collected IDs: all 178 focused nodes plus five previously indexed replay, live-stream and ASGI framing nodes.
 
 The original source checks were rerun with the installed releases from outside both clones. The WebOb selector includes the unadapted `test_body_file_seekable_input_is_seekable` (wrapper identity); the Starlette run includes the original second-reader case so the divergence has a checked baseline. Passing originals are not webevel coverage.
 
@@ -67,7 +67,7 @@ The original source checks were rerun with the installed releases from outside b
 - **WebOb:** 17 passed, 368 deselected, one `cgi` deprecation warning.
 - **Starlette:** 24 passed (12 on each of asyncio and Trio), 192 deselected.
 
-## First target blocker
+## Earlier first target blockers
 
 Each row counts the first observed failure per node, not behavior after that blocker is implemented. Full counts group the pytest JUnit failure tracebacks; the baseline/new split uses the collected node IDs, so extended baseline cases remain in the baseline column.
 
@@ -85,5 +85,33 @@ Each row counts the first observed failure per node, not behavior after that blo
 | **Total failures** | **714** | **174** | **888** | **178** |
 
 For the focused selection, framing and the shared synthetic body hit `Request.blank()`; producer replacement hits `Response()`. The limit-default case hits the missing class attribute; other limit nodes hit the WSGI factory or limited-subclass ASGI guard. All remaining focused nodes hit the factory for the target adapter. The staged implementation still has to exercise the assertions beyond those first blockers.
+
+## Current run: WSGI live framing and started-producer disposal
+
+The isolated Python 3.10 target and pinned Python 3.12 reference environments used the same versions and clone revisions listed above. Run these four nodes first, then repeat the focused and full commands above with the extended focus selection:
+
+```sh
+live=tests/test_request_body_params.py::test_wsgi_live_read_preserves_original_content_length
+replace=tests/test_step10_body.py::test_response_body_producer_replacement
+"$local_env/bin/python" -m pytest -q --tb=short "$live" \
+    "${replace}[wsgi-started-drop]" "${replace}[asgi-started-drop]"
+focus+=("$live")
+# Repeat focused and full commands above, then check the target-side shared subset.
+"$local_env/bin/python" -m pytest -q --tb=short tests -k test_shared_
+```
+
+| Run | Result | Exit |
+| --- | --- | ---: |
+| Pinpoint | **4 failed** before the new assertions: both live readers at `Request.from_wsgi()`; both started-drop nodes at `Response()`. | 1 |
+| Focused target collection | **180**: 54 body, 78 limits, 39 uploads, nine framing/JSON cases. | 0 |
+| Focused target | **180 failed**, all at existing stubs or missing public APIs. | 1 |
+| Independent HTTP harness | **20 passed**. | 0 |
+| Full default collection | **910**: all 908 starting IDs retained; only `[file]` and `[stream]` added. | 0 |
+| Full default target | **20 passed, 890 failed**. No collection or fixture errors, skips or xfails. | 1 |
+| Target shared cases | **398 failed, 512 deselected**, at existing request or response construction blockers. | 1 |
+| Focused adapted references | **35 passed, 145 deselected** (one WebOb deprecation warning). | 0 |
+| Combined adapted references | **398 passed, 512 deselected** (51 WebOb deprecation warnings). | 0 |
+
+JUnit traces show `Request.from_wsgi()` as the first blocker for **83 focused** and **372 full** nodes, up by two in each run. All other first-blocker counts match the earlier table, including the `Response()` failures for started-drop. The updated index covers 185 distinct IDs: all 180 focused nodes plus the same five previously indexed nodes.
 
 Public coverage does not verify physical storage, executor ordering, backing-store sharing or the removal of an incomplete destination after a mid-write error. The materialization cases verify success, collision handling and cleanup after parse failure. The [review gates](coverage.md#integration-and-review-evidence) for 17 and 19 remain pending. Generic response/error/emission coverage and TG integration remain separate gates.

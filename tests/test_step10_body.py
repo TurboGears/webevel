@@ -553,6 +553,8 @@ async def test_response_body_producer_replacement(proto, finish):
                 reader = aiter(res.body_io.stream)
                 assert await anext(reader) == b"producer"
             _assert_body_state(res.body_io, proto, "consumed")
+            with pytest.raises(RuntimeError):
+                res.body = b"new"
             assert activity == [b"producer"]
         expected = [*activity, "closed"]
         assert await _call(proto, res.body_io.drop) is None
