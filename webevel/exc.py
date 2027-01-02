@@ -1,11 +1,9 @@
 """HTTP exceptions that can be raised or used as responses."""
 
-from ._response import BodyConsumedError as BodyConsumedError
+from ._body import BodyConsumedError as BodyConsumedError
+from ._body import BodyNotBufferedError as BodyNotBufferedError
+from ._body import DisconnectionError as DisconnectionError
 from ._response import Response as _Response
-
-
-class BodyNotBufferedError(RuntimeError):
-    """The incoming body has not been buffered."""
 
 
 class HTTPException(_Response, Exception):
