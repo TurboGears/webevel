@@ -130,6 +130,19 @@ async def test_asgi_peek_counts_whole_event(event_body, length):
             _assert_consumed(req)
 
 
+@http_test
+async def test_asgi_peek_rejects_cumulative_overrun():
+    async with _limited_request("asgi", [b"abc", b"defg", b"h"], TOTAL) as (req, reads):
+        assert reads() == 0
+        assert await req.body_io.peek(2) == b"ab"
+        assert reads() == 1
+        with pytest.raises(exc.HTTPRequestEntityTooLarge) as error:
+            await req.body_io.peek(4)
+        assert error.value.status_code == 413
+        _assert_consumed(req)
+        assert reads() == 2  # The final event must stay unread.
+
+
 def test_wsgi_fill_leaves_tail_unread_after_unknown_length_overrun():
     class LimitedRequest(Request):
         MAX_BUFFERED_BODY_SIZE = 6

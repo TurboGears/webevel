@@ -13,6 +13,8 @@ focus=(tests/test_step10_{body,limits,uploads}.py
        tests/test_request_body_params.py::test_blank_framing_matches_wsgi
        tests/test_request_body_params.py::test_json_body)
 "$local_env/bin/python" -m pytest -q --tb=short \
+    tests/test_step10_limits.py::test_asgi_peek_rejects_cumulative_overrun
+"$local_env/bin/python" -m pytest -q --tb=short \
     tests/test_step10_limits.py::test_wsgi_fill_leaves_tail_unread_after_unknown_length_overrun
 "$local_env/bin/python" -m pytest -q --tb=short \
     tests/test_step10_body.py::test_asgi_final_event_overrides_declared_length
@@ -30,19 +32,20 @@ focus=(tests/test_step10_{body,limits,uploads}.py
 
 | Run | Result | Exit |
 | --- | --- | ---: |
+| ASGI cumulative peek overrun with unread final event | **1 failed** at the synchronous ASGI construction guard, before the peek assertions. | 1 |
 | WSGI unknown-length overrun with unread tail | **1 failed** at the `Request.from_wsgi()` stub, before the overrun assertions. | 1 |
 | ASGI final event with underdeclared length | **1 failed** at the synchronous ASGI construction guard. | 1 |
-| Buffered copy and limit precedence target | **11 failed, 118 deselected**, all at request construction stubs. | 1 |
+| Buffered copy and limit precedence target | **11 failed, 119 deselected**, all at request construction stubs. | 1 |
 | Shared WebOb multipart | **8 passed, 31 deselected** (one WebOb deprecation warning). | 0 |
-| Focused target collection | **175**: 52 body, 77 limits, 39 uploads, seven framing/JSON cases (four retain baseline IDs). | 0 |
-| Focused target | **175 failed**, all at the missing public API or stubs. | 1 |
+| Focused target collection | **176**: 52 body, 78 limits, 39 uploads, seven framing/JSON cases (four retain baseline IDs). | 0 |
+| Focused target | **176 failed**, all at the missing public API or stubs. | 1 |
 | Independent HTTP harness | **20 passed**. | 0 |
-| Full default collection | **905**: all 734 baseline IDs retained, 171 new (168 in the three new modules plus three `blank()` framing variants). | 0 |
-| Full default target | **20 passed, 885 failed**. No collection or fixture errors, skips or xfails. | 1 |
-| Focused adapted references | **35 passed, 140 deselected** (21 WebOb, 14 Starlette; one WebOb deprecation warning). | 0 |
-| Combined adapted references | **398 passed, 507 deselected** (51 WebOb deprecation warnings). | 0 |
+| Full default collection | **906**: all 734 baseline IDs retained, 172 new (169 in the three new modules plus three `blank()` framing variants). | 0 |
+| Full default target | **20 passed, 886 failed**. No collection or fixture errors, skips or xfails. | 1 |
+| Focused adapted references | **35 passed, 141 deselected** (21 WebOb, 14 Starlette; one WebOb deprecation warning). | 0 |
+| Combined adapted references | **398 passed, 508 deselected** (51 WebOb deprecation warnings). | 0 |
 
-The current coverage index expands to 180 distinct collected IDs: all 175 focused nodes plus five previously indexed replay, live-stream and ASGI framing nodes.
+The current coverage index expands to 181 distinct collected IDs: all 176 focused nodes plus five previously indexed replay, live-stream and ASGI framing nodes.
 
 The original source checks were rerun with the installed releases from outside both clones. The WebOb selector includes the unadapted `test_body_file_seekable_input_is_seekable` (wrapper identity); the Starlette run includes the original second-reader case so the divergence has a checked baseline. Passing originals are not webevel coverage.
 
@@ -66,14 +69,14 @@ Each row counts the first observed failure per node, not behavior after that blo
 | --- | ---: | ---: | ---: | ---: |
 | `Request.from_wsgi()` raises `NotImplementedError` | 290 | 79 | 369 | 80 |
 | `Request.from_asgi()` returns a coroutine, rejected by the ordinary sync guard | 301 | 39 | 340 | 40 |
-| Subclass `Request.from_asgi()` returns a coroutine, rejected by a sync guard | 4 | 40 | 44 | 40 |
+| Subclass `Request.from_asgi()` returns a coroutine, rejected by a sync guard | 4 | 41 | 45 | 41 |
 | `Request.blank()` raises `NotImplementedError` | 28 | 6 | 34 | 8 |
 | `Response()` raises `NotImplementedError` | 73 | 6 | 79 | 6 |
 | HTTP exception construction raises `NotImplementedError` | 12 | 0 | 12 | 0 |
 | `HTTPMovedPermanently` missing | 1 | 0 | 1 | 0 |
 | `BodyIO`, `MultiDict`, `REQUEST_STATE` or `BodyNotBufferedError` import missing | 5 | 0 | 5 | 0 |
 | `Request.MAX_BUFFERED_BODY_SIZE` missing | 0 | 1 | 1 | 1 |
-| **Total failures** | **714** | **171** | **885** | **175** |
+| **Total failures** | **714** | **172** | **886** | **176** |
 
 For the focused selection, framing and the shared synthetic body hit `Request.blank()`; producer replacement hits `Response()`. The limit-default case hits the missing class attribute; other limit nodes hit the WSGI factory or limited-subclass ASGI guard. All remaining focused nodes hit the factory for the target adapter. The staged implementation still has to exercise the assertions beyond those first blockers.
 
