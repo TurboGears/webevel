@@ -7,6 +7,7 @@ __version__ = "0.0.0"
 
 from . import exc  # noqa: F401  (HTTP exceptions, WebOb-style)
 from ._collections import MultiDict as MultiDict
+from ._response import BodyIO as BodyIO
 from ._response import Response as Response
 
 _NOT_IMPLEMENTED = (
