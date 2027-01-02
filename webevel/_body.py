@@ -106,16 +106,19 @@ class BodyIO:
     def _attach(self, body):
         self._body = body
         self._file = None
+        # A parsed form belongs to this handle, not to the storage shared by copies.
+        self._form_cache = None
         self._released = False
         body.handles.add(self)
 
-    def _close_file(self):
+    def _clear_views(self):
+        self._form_cache = None
         if self._file is not None:
             self._file.close()
             self._file = None
 
     def _release(self):
-        self._close_file()
+        self._clear_views()
         self._released = True
         self._body.handles.discard(self)
 
@@ -400,7 +403,7 @@ class _Body:
 
     def _discard(self):
         for handle in list(self.handles):
-            handle._close_file()
+            handle._clear_views()
         self.phase = 'consumed'
         self.reader = None
         self.data = None

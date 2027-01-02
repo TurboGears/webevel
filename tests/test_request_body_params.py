@@ -48,6 +48,27 @@ async def test_text_decodes_with_charset(proto):
 
 
 @http_test
+async def test_text_redecodes_with_current_charset_or_raises_bad_request(proto):
+    body = b"caf\xe9"
+    async with make_request(proto, method="POST", body=body,
+                            headers={"Content-Type": "text/plain", "Content-Length": str(len(body))}) as (req, wire):
+        with pytest.raises(exc.BodyNotBufferedError):
+            _ = req.text
+        assert _body_reads(proto, wire) == 0
+        await _fill(proto, req)
+        reads = _body_reads(proto, wire)
+        with pytest.raises(exc.HTTPBadRequest):
+            _ = req.text
+        req.charset = "iso-8859-1"
+        assert req.text == "café"
+        for parameter in ("charset=not-a-codec", "charset*=utf-8''iso-8859-1"):
+            req.headers["Content-Type"] = f"text/plain; {parameter}"
+            with pytest.raises(exc.HTTPBadRequest):
+                _ = req.text
+        assert _body_reads(proto, wire) == reads
+
+
+@http_test
 async def test_json_body(proto):
     async with make_request(proto, method="POST", body=b'{"x": 1}',
                             headers={"Content-Type": "application/json", "Content-Length": "8"}) as (req, wire):
@@ -79,6 +100,24 @@ async def test_post_urlencoded_form(proto):
                                     form=[("x", "1"), ("y", "two")]) as (req, _):
             assert req.POST["x"] == "1"
             assert req.POST["y"] == "two"
+
+
+@http_test
+async def test_empty_urlencoded_form_requires_acquisition(proto):
+    async with make_request(proto, method="POST", query_string="page=2",
+                            headers={"Content-Type": FORM, "Content-Length": "0"}) as (req, wire):
+        with pytest.raises(exc.BodyNotBufferedError):
+            _ = req.POST
+        with pytest.raises(exc.BodyNotBufferedError):
+            _ = req.params["page"]
+        assert _body_reads(proto, wire) == 0
+
+        for _ in range(2):
+            assert await _read_params(proto, req) is None
+            assert req.body == b""
+            assert list(req.POST.items()) == []
+            assert list(req.params.items()) == [("page", "2")]
+            assert _body_reads(proto, wire) == (0 if proto == "wsgi" else 1)
 
 
 @http_test
@@ -324,7 +363,8 @@ async def test_invalid_query_encoding_raises_bad_request_without_reads(proto, qu
         assert _body_reads(proto, wire) == 0
 
 
-@pytest.mark.parametrize("body", [b"", b"[1,]", b'"\xff"'], ids=["empty", "syntax", "encoding"])
+@pytest.mark.parametrize("body", [b"", b"[1,]", b'"\xff"', b"[" * 10_000],
+                         ids=["empty", "syntax", "encoding", "depth"])
 @http_test
 async def test_invalid_http_json_raises_bad_request_after_fill(proto, body):
     headers = {"Content-Type": "application/json", "Content-Length": str(len(body))}
@@ -335,6 +375,51 @@ async def test_invalid_http_json_raises_bad_request_after_fill(proto, body):
         with pytest.raises(exc.HTTPBadRequest):
             _ = req.json_body
         assert _body_reads(proto, wire) == reads
+
+
+@http_test
+async def test_json_uses_body_encoding_instead_of_declared_charset(proto):
+    body = '"café"'.encode("utf-16")
+    async with make_request(proto, method="POST", body=body,
+                            headers={"Content-Type": "text/plain; charset=ascii",
+                                     "Content-Length": str(len(body))}) as (req, wire):
+        await _fill(proto, req)
+        reads = _body_reads(proto, wire)
+        assert req.json_body == "café"
+        assert _body_reads(proto, wire) == reads
+
+
+@http_test
+async def test_form_copy_and_drop_keep_parameter_acquisition_local(proto):
+    body = "item=café&item=tea".encode("utf-8")
+    headers = {"Content-Type": f"{FORM}; charset=utf8", "Content-Length": str(len(body))}
+    async with make_request(proto, method="POST", body=body, query_string="item=query",
+                            headers=headers) as (req, wire):
+        await _read_params(proto, req)
+        assert req.POST.getall("item") == ["café", "tea"]
+        clone = req.copy()
+        try:
+            clone.charset = "not-a-codec"
+            with pytest.raises(exc.HTTPBadRequest):
+                await _read_params(proto, clone)
+            clone.charset = "UTF-8"
+            assert clone.POST.getall("item") == ["café", "tea"]
+        finally:
+            if proto == "wsgi":
+                clone.body_io.drop()
+            else:
+                await clone.body_io.drop()
+        assert clone.GET["item"] == "query"
+        with pytest.raises(exc.BodyConsumedError):
+            _ = clone.params["item"]
+        assert req.params.getall("item") == ["query", "café", "tea"]
+        if proto == "wsgi":
+            req.close()
+        else:
+            await req.close()
+        with pytest.raises(exc.BodyConsumedError):
+            _ = req.POST
+        assert _body_reads(proto, wire) == 1
 
 
 @http_test
@@ -360,6 +445,23 @@ async def test_form_content_type_change_reclassifies_retained_bytes(proto):
         req.headers["Content-Type"] = f"{FORM}; charset=UTF-8"
         assert req.POST.getall("x") == req.params.getall("x") == ["p1", "p2"]
         assert req.body == body
+        assert _body_reads(proto, wire) == reads
+
+
+@http_test
+async def test_buffered_non_form_reclassifies_as_form_without_reads(proto):
+    body = b"x=p1&x=p2"
+    async with make_request(proto, method="POST", query_string="x=q", body=body,
+                            headers={"Content-Type": "text/plain", "Content-Length": str(len(body))}) as (req, wire):
+        await _fill(proto, req)
+        reads = _body_reads(proto, wire)
+        assert list(req.POST.items()) == []
+        assert list(req.params.items()) == [("x", "q")]
+
+        req.headers["Content-Type"] = FORM
+        assert list(req.POST.items()) == [("x", "p1"), ("x", "p2")]
+        assert req.params["x"] == "q"
+        assert list(req.params.items()) == [("x", "q"), ("x", "p1"), ("x", "p2")]
         assert _body_reads(proto, wire) == reads
 
 

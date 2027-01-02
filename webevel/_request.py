@@ -2,6 +2,7 @@
 
 import json
 import re
+from codecs import lookup
 from copy import copy
 from io import BytesIO
 from ipaddress import IPv6Address
@@ -14,6 +15,8 @@ from .exc import HTTPBadRequest
 
 REQUEST_STATE = 'webevel.state'
 _PATH_SAFE = "/~!$&'()*+,;=:@"
+_URLENCODED = 'application/x-www-form-urlencoded'
+_MULTIPART = 'multipart/form-data'
 # Keep delimiters and whitespace as given so parsing cannot change the reference boundaries.
 _URI_REFERENCE = re.compile(r'([A-Za-z][A-Za-z0-9+.-]*:)?(//[^/?#]*)?([^?#]*)(\?[^#]*)?(#.*)?', re.DOTALL)
 _HOST = re.compile(
@@ -159,14 +162,18 @@ class Request:
 
     @property
     def text(self):
-        return self.body.decode(self.charset)
+        body, charset = self.body, self.charset
+        try:
+            return body.decode(charset)
+        except (UnicodeError, LookupError) as exc:
+            raise HTTPBadRequest('Invalid text body encoding') from exc
 
     @property
     def json_body(self):
         body = self.body
         try:
             return json.loads(body)
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             raise HTTPBadRequest('Invalid JSON body') from exc
 
     @property
@@ -299,10 +306,7 @@ class Request:
     def GET(self):
         if self._query is None:
             try:
-                text = self._query_text
-                if isinstance(text, bytes):
-                    text = text.decode('utf-8')
-                pairs = parse_qsl(text, keep_blank_values=True, errors='strict')
+                pairs = _urlencoded_pairs(self._query_text)
             except UnicodeDecodeError as exc:
                 raise HTTPBadRequest('Invalid UTF-8 in the query string') from exc
             self._query = _Query(pairs)
@@ -310,7 +314,10 @@ class Request:
 
     @property
     def POST(self):
-        if self._has_form_body():
+        media_type = self._form_media_type()
+        if media_type == _URLENCODED:
+            return self._urlencoded_form()
+        if media_type == _MULTIPART:
             self.body_io._check_buffered()
             raise NotImplementedError
         return _Params({})
@@ -318,8 +325,12 @@ class Request:
     def read_params(self):
         if self.body_io.is_async:
             return self._read_params_async()
-        if self._has_form_body():
+        media_type = self._form_media_type()
+        if media_type:
             self.body_io.fill()
+            # Multipart uses the same acquisition limit, but has no part parser here.
+            if media_type == _URLENCODED:
+                self._urlencoded_form()
 
     @property
     def params(self):
@@ -344,7 +355,12 @@ class Request:
     @property
     def charset(self):
         charset = _charset_param(self._media_field())
-        return 'UTF-8' if charset is None else charset
+        if charset is None:
+            return 'UTF-8'
+        if not isinstance(charset, str):
+            # The MIME helper can return tuples for extended parameters, not HTTP codec names.
+            raise HTTPBadRequest('Invalid Content-Type charset')
+        return charset
 
     @charset.setter
     def charset(self, value):
@@ -384,15 +400,39 @@ class Request:
         return req
 
     async def _read_params_async(self):
-        if self._has_form_body():
+        if self._form_media_type():
             await self.body_io.fill()
+            if self._form_media_type() == _URLENCODED:
+                self._urlencoded_form()
 
-    def _has_form_body(self):
+    def _form_media_type(self):
         if self.method in ('GET', 'HEAD'):
-            return False
+            return None
         media_type = self.content_type
-        return (media_type in ('application/x-www-form-urlencoded', 'multipart/form-data')
-                or (self.method == 'POST' and not media_type))
+        if media_type in (_URLENCODED, _MULTIPART):
+            return media_type
+        if not media_type and self.method == 'POST':
+            return _URLENCODED
+        return None
+
+    def _urlencoded_form(self):
+        body_io = self.body_io
+        body_io._check_buffered()
+        charset = self.charset
+        try:
+            encoding = lookup(charset).name
+        except LookupError as exc:
+            raise HTTPBadRequest('Unknown form charset') from exc
+        if encoding != 'utf-8':
+            raise HTTPBadRequest('URL-encoded forms require UTF-8')
+        # Every accepted charset uses the same decoder, so aliases share one parsed view.
+        if body_io._form_cache is None:
+            try:
+                pairs = _urlencoded_pairs(self.body)
+            except UnicodeDecodeError as exc:
+                raise HTTPBadRequest('Invalid UTF-8 in the form body') from exc
+            body_io._form_cache = _Params(MultiDict(pairs))
+        return body_io._form_cache
 
     def _routing_text(self, value):
         if isinstance(value, bytes):
@@ -451,6 +491,12 @@ class _Query(MultiDict):
     def clear(self):
         super().clear()
         self._changed = True
+
+
+def _urlencoded_pairs(text):
+    if isinstance(text, bytes):
+        text = text.decode('utf-8')
+    return parse_qsl(text, keep_blank_values=True, errors='strict')
 
 
 def _remove_dot_segments(path):
