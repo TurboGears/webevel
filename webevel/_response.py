@@ -1,25 +1,87 @@
 """Protocol-independent HTTP response."""
 
+import json
+import re
 from email.message import Message
+from io import BufferedReader, BytesIO
 
 from ._collections import _Headers
+
+_OMITTED = object()
 
 
 class Response:
     """Protocol-independent HTTP response."""
 
-    def __init__(self, body=b'', *, headers=None, headerlist=None, content_type='text/html'):
+    _default_status = 200
+    _default_content_type = 'text/html'
+
+    def __init__(self, body=_OMITTED, *, status=_OMITTED, status_code=_OMITTED,
+                 headers=None, headerlist=None, text=_OMITTED, json_body=_OMITTED,
+                 content_type=_OMITTED, charset=_OMITTED):
+        if status is not _OMITTED and status_code is not _OMITTED:
+            raise TypeError('Specify status or status_code, not both')
+        if status is _OMITTED:
+            status = self._default_status if status_code is _OMITTED else status_code
+        self.status = status
+
+        if sum(value is not _OMITTED for value in (body, text, json_body)) > 1:
+            raise TypeError('Specify only one of body, text or json_body')
         if headerlist is not None:
             if headers is not None:
                 raise TypeError('Specify headers or headerlist, not both')
             headers = headerlist
         self._headers = _Headers(headers if headers is not None else ())
-        self._body = body
+        self._inferred_media_field = None
+        self._inferred_charset_is_explicit = False
 
         # Default only the effective field, leaving other supplied pairs intact.
         if not self._headers._transform_last('Content-Type', _with_default_charset):
-            if content_type is not None:
-                self.headers.add('Content-Type', _with_default_charset(content_type))
+            media = content_type
+            if media is _OMITTED:
+                media = self._default_content_type if json_body is _OMITTED else 'application/json'
+            self.content_type = media
+            if content_type is _OMITTED and json_body is _OMITTED:
+                self._inferred_media_field = self.headerlist[-1]
+        if charset is not _OMITTED:
+            self.charset = charset
+
+        self._body_io = _ResponseBodyIO(self._headers)
+        if json_body is not _OMITTED:
+            self.json_body = json_body
+        elif text is not _OMITTED:
+            self.text = text
+        else:
+            self.body = self._default_body() if body is _OMITTED else body
+
+    @property
+    def status(self):
+        return self._status
+
+    @status.setter
+    def status(self, value):
+        if isinstance(value, int) and 100 <= value <= 599:
+            value = str(int(value))
+        if not isinstance(value, str):
+            raise ValueError(f'Invalid HTTP status: {value!r}')
+        code, separator, reason = value.partition(' ')
+        if (not re.fullmatch(r'[1-5][0-9]{2}', code)
+                or (separator and (not reason.strip() or '\r' in reason or '\n' in reason))):
+            raise ValueError(f'Invalid HTTP status: {value!r}')
+        number = int(code)
+        if not separator:
+            reason = _STATUS_REASONS.get(number, _GENERIC_REASONS[number // 100])
+        self._status = f'{code} {reason}'
+
+    @property
+    def status_code(self):
+        return int(self.status[:3])
+
+    @status_code.setter
+    def status_code(self, value):
+        self.status = value
+
+    status_int = status_code
 
     @property
     def headers(self):
@@ -27,7 +89,7 @@ class Response:
 
     @headers.setter
     def headers(self, value):
-        self._headers._headerlist = value
+        self.headerlist = value
 
     @property
     def headerlist(self):
@@ -35,16 +97,114 @@ class Response:
 
     @headerlist.setter
     def headerlist(self, value):
+        # Augmented assignment writes the already-mutated list back to the property.
+        if value is self._headers._headerlist:
+            return
         self._headers._headerlist = value
+        self._inferred_media_field = None
 
     @headerlist.deleter
     def headerlist(self):
         self._headers.clear()
+        self._inferred_media_field = None
 
     @property
     def content_type(self):
         value = self.headers.get('Content-Type')
         return None if value is None else value.partition(';')[0].strip().lower()
+
+    @content_type.setter
+    def content_type(self, value):
+        _set_header(self.headers, 'Content-Type', None if value is None else _with_default_charset(value))
+        self._inferred_media_field = None
+
+    @content_type.deleter
+    def content_type(self):
+        self.content_type = None
+
+    @property
+    def charset(self):
+        return _charset_param(self.headers.get('Content-Type'))
+
+    @charset.setter
+    def charset(self, value):
+        index = self._headers._last_index('Content-Type')
+        if index is not None:
+            inferred = self.headerlist[index] is self._inferred_media_field
+            self._headers._transform_last('Content-Type', lambda field: _replace_charset(field, value))
+            if inferred:
+                self._inferred_media_field = self.headerlist[index]
+                self._inferred_charset_is_explicit = value is not None
+        elif value is not None:
+            raise AttributeError('You cannot set the charset when no content-type is defined')
+
+    @charset.deleter
+    def charset(self):
+        self.charset = None
+
+    @property
+    def content_length(self):
+        value = self.headers.get('Content-Length')
+        return None if value is None else int(value)
+
+    @content_length.setter
+    def content_length(self, value):
+        _set_header(self.headers, 'Content-Length', None if value is None else str(value))
+
+    @content_length.deleter
+    def content_length(self):
+        self.content_length = None
+
+    @property
+    def location(self):
+        return self.headers.get('Location')
+
+    @location.setter
+    def location(self, value):
+        _set_header(self.headers, 'Location', value)
+
+    @location.deleter
+    def location(self):
+        self.location = None
+
+    @property
+    def body_io(self):
+        return self._body_io
+
+    @property
+    def body(self):
+        return self.body_io._buffered_bytes()
+
+    @body.setter
+    def body(self, value):
+        self.body_io._replace(_encode_body(value, self.charset))
+
+    @property
+    def text(self):
+        return self.body.decode(self.charset or 'UTF-8')
+
+    @text.setter
+    def text(self, value):
+        if not isinstance(value, str):
+            raise TypeError('text must be str')
+        self.body = value
+
+    @property
+    def json_body(self):
+        return json.loads(self.body.decode('UTF-8'))
+
+    @json_body.setter
+    def json_body(self, value):
+        self.body = json.dumps(value).encode('UTF-8')
+        index = self._headers._last_index('Content-Type')
+        # Only the original inferred field may change; raw edits can explicitly
+        # choose even the same spelling, and a removed field stays absent.
+        if index is not None and self.headerlist[index] is self._inferred_media_field:
+            media = 'application/json'
+            if self._inferred_charset_is_explicit:
+                media = _replace_charset(media, self.charset)
+            self._headers._transform_last('Content-Type', lambda _: media)
+            self._inferred_media_field = None
 
     def __call__(self, environ, start_response):
         raise NotImplementedError
@@ -52,12 +212,161 @@ class Response:
     async def asgi(self, scope, receive, send):
         raise NotImplementedError
 
+    def _default_body(self):
+        return b''
+
+
+class BodyIO:
+    """Storage, replay and disposal of materialized body bytes."""
+
+    def __init__(self):
+        self._data = None
+        self._file = None
+
+    @property
+    def is_async(self):
+        return False
+
+    @property
+    def is_buffered(self):
+        return self._data is not None
+
+    @property
+    def is_streaming(self):
+        return False
+
+    @property
+    def is_consumed(self):
+        return self._data is None
+
+    @property
+    def file(self):
+        data = self._buffered_bytes()
+        if self._file is None or self._file.closed:
+            self._file = BufferedReader(BytesIO(data))
+        return self._file
+
+    @property
+    def stream(self):
+        return (self._buffered_bytes(),)
+
+    def fill(self):
+        self._buffered_bytes()
+
+    def peek(self, n):
+        if n < 0:
+            raise ValueError('Peek size must not be negative')
+        return self._buffered_bytes()[:n]
+
+    def drop(self):
+        self._replace(None)
+
+    def _buffered_bytes(self):
+        if self.is_consumed:
+            raise BodyConsumedError('The body has been consumed')
+        return self._data
+
+    def _replace(self, data):
+        if self._file is not None:
+            self._file.close()
+            self._file = None
+        self._data = data
+
+
+class _ResponseBodyIO(BodyIO):
+    def __init__(self, headers):
+        super().__init__()
+        # Share only the headers so the body view cannot keep the response alive.
+        self._headers = headers
+
+    @BodyIO.stream.setter
+    def stream(self, value):
+        if not isinstance(value, (list, tuple)):
+            raise NotImplementedError('Live response producers are not supported')
+        charset = _charset_param(self._headers.get('Content-Type'))
+        self._replace(b''.join(_encode_body(chunk, charset) for chunk in value))
+
+    def _replace(self, data):
+        super()._replace(data)
+        length = None if data is None else str(len(data))
+        if length is not None:
+            existing = self._headers.getall('Content-Length')
+            if len(existing) == 1 and existing[0] and (existing[0].lstrip('0') or '0') == length:
+                return
+        _set_header(self._headers, 'Content-Length', length)
+
+
+class BodyConsumedError(RuntimeError):
+    """The complete body is no longer available."""
+
+
+def _encode_body(value, charset):
+    if isinstance(value, str):
+        return value.encode(charset or 'UTF-8')
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value)
+    raise TypeError('Body content must be str, bytes, bytearray or memoryview')
+
 
 def _with_default_charset(value):
-    if value.lstrip().lower().startswith('text/'):
-        # Inspect parameters without reserializing the caller's header value.
-        message = Message()
-        message['Content-Type'] = value
-        if message.get_param('charset') is None:
-            return f'{value}; charset=UTF-8'
+    if not isinstance(value, str):
+        raise TypeError('Content-Type must be str')
+    if value.lstrip().lower().startswith('text/') and _charset_param(value) is None:
+        return f'{value}; charset=UTF-8'
     return value
+
+
+def _set_header(headers, name, value):
+    if value is not None:
+        headers[name] = value
+    elif name in headers:
+        del headers[name]
+
+
+def _charset_param(value):
+    if value is None:
+        return None
+    # Inspect parameters without reserializing the caller's header value.
+    message = Message()
+    message['Content-Type'] = value
+    return message.get_param('charset')
+
+
+def _replace_charset(field, charset):
+    # Match entire parameters so a semicolon in a quoted value is not a separator.
+    replacement = '' if charset is None else f'; charset={charset}'
+
+    def replace(match):
+        nonlocal replacement
+        if not re.match(r';\s*charset\s*=', match[0], re.IGNORECASE):
+            return match[0]
+        parameter, replacement = replacement, ''
+        return parameter
+
+    field = re.sub(r';(?:[^;"\r\n]|"(?:[^"\\]|\\.)*")*', replace, field)
+    return field + replacement
+
+
+# WebOb 1.8.11 reason phrases (see LICENSE for attribution).
+_STATUS_REASONS = {
+    100: 'Continue', 101: 'Switching Protocols', 102: 'Processing',
+    200: 'OK', 201: 'Created', 202: 'Accepted', 203: 'Non-Authoritative Information',
+    204: 'No Content', 205: 'Reset Content', 206: 'Partial Content', 207: 'Multi Status',
+    226: 'IM Used',
+    300: 'Multiple Choices', 301: 'Moved Permanently', 302: 'Found', 303: 'See Other',
+    304: 'Not Modified', 305: 'Use Proxy', 307: 'Temporary Redirect', 308: 'Permanent Redirect',
+    400: 'Bad Request', 401: 'Unauthorized', 402: 'Payment Required', 403: 'Forbidden',
+    404: 'Not Found', 405: 'Method Not Allowed', 406: 'Not Acceptable',
+    407: 'Proxy Authentication Required', 408: 'Request Timeout', 409: 'Conflict',
+    410: 'Gone', 411: 'Length Required', 412: 'Precondition Failed',
+    413: 'Request Entity Too Large', 414: 'Request URI Too Long', 415: 'Unsupported Media Type',
+    416: 'Requested Range Not Satisfiable', 417: 'Expectation Failed', 418: "I'm a teapot",
+    422: 'Unprocessable Entity', 423: 'Locked', 424: 'Failed Dependency', 426: 'Upgrade Required',
+    428: 'Precondition Required', 429: 'Too Many Requests', 431: 'Request Header Fields Too Large',
+    451: 'Unavailable for Legal Reasons',
+    500: 'Internal Server Error', 501: 'Not Implemented', 502: 'Bad Gateway',
+    503: 'Service Unavailable', 504: 'Gateway Timeout', 505: 'HTTP Version Not Supported',
+    507: 'Insufficient Storage', 510: 'Not Extended', 511: 'Network Authentication Required',
+}
+_GENERIC_REASONS = ('', 'Continue', 'Success', 'Multiple Choices', 'Unknown Client Error',
+                    'Unknown Server Error')
