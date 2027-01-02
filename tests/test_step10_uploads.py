@@ -340,9 +340,14 @@ def test_wsgi_response_producer_keeps_upload_alive_until_close(limit):
     wire = wsgi_environ(method="POST", body=BODY, headers=_headers(BODY))
     with wire["wsgi.input"] as source:
         if limit == 1:
-            # Close after the first payload, not an empty wire chunk.
             with closing(app(wire, lambda status, headers, exc_info=None: None)) as iterable:
-                delivered = next((chunk for chunk in iterable if chunk), b"")
+                # Keep the iterator alive through the cleanup check so GC cannot close it first.
+                response_iterator = iter(iterable)
+                delivered = b""
+                for delivered in response_iterator:
+                    if delivered:
+                        break
+                assert "producer-closed" not in activity
         else:
             _, chunks = capture_wsgi(app, wire, limit=limit)
             delivered = b"".join(chunks)

@@ -541,9 +541,11 @@ async def test_spool_threshold_replay(proto, size):
         assert req.body == body
         reads = _body_reads(proto, wire)
         file = req.body_io.file
-        file.seek(SPOOL_THRESHOLD - 2)
-        assert file.read() == body[SPOOL_THRESHOLD - 2:]
+        offset = SPOOL_THRESHOLD - 2
+        file.seek(offset)
         assert await _drain(proto, req.body_io.stream) == body
+        assert file.tell() == offset
+        assert file.read() == body[offset:]
         assert await _call(proto, req.body_io.fill) is None
         assert _body_reads(proto, wire) == reads
 
