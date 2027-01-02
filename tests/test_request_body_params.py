@@ -50,9 +50,17 @@ async def test_text_decodes_with_charset(proto):
 @http_test
 async def test_json_body(proto):
     async with make_request(proto, method="POST", body=b'{"x": 1}',
-                            headers={"Content-Type": "application/json", "Content-Length": "8"}) as (req, _):
+                            headers={"Content-Type": "application/json", "Content-Length": "8"}) as (req, wire):
         await _fill(proto, req)
         assert req.json_body == {"x": 1}
+        reads = _body_reads(proto, wire)
+        if proto == "wsgi":
+            assert req.body_io.drop() is None
+        else:
+            assert await req.body_io.drop() is None
+        with pytest.raises(exc.BodyConsumedError):
+            _ = req.json_body
+        assert _body_reads(proto, wire) == reads
 
 
 @http_test
@@ -172,14 +180,19 @@ async def test_json_body_array(proto):
 @http_test
 async def test_filled_body_can_replay_stream(proto):
     async with make_request(proto, method="POST", body=b"abc",
-                            headers={"Content-Type": "text/plain", "Content-Length": "3"}) as (req, _):
+                            headers={"Content-Type": "text/plain", "Content-Length": "3"}) as (req, wire):
         await _fill(proto, req)
-        assert req.body == b"abc"
+        reads = _body_reads(proto, wire)
+        cursor = req.body_io.file
+        assert cursor.read(1) == b"a"
         for _ in range(2):
             if proto == "wsgi":
                 assert b"".join(req.body_io.stream) == b"abc"
             else:
                 assert b"".join([chunk async for chunk in req.body_io.stream]) == b"abc"
+        assert cursor.read() == b"bc"
+        assert req.body == b"abc"
+        assert _body_reads(proto, wire) == reads
 
 
 @http_test
@@ -399,31 +412,68 @@ async def test_form_content_length_change_preserves_transport_boundary(proto):
             assert list(req.POST.items()) == [("a", "1"), ("tail", "2")]
 
 
-@pytest.mark.parametrize("length, expected", [("2", b"ab"), ("5", None)], ids=["overlong", "short"])
+@pytest.mark.parametrize("reader", ["file", "stream"])
+@http_test
+async def test_wsgi_live_read_preserves_original_content_length(reader):
+    async with make_request("wsgi", method="POST", body=b"abTAIL",
+                            headers={"Content-Length": "2"}) as (req, wire):
+        assert req.content_length == 2
+        req.headers["Content-Length"] = "1"
+        assert req.content_length == 1
+        assert wire["wsgi.input"].reads == 0
+        if reader == "file":
+            assert req.body_io.file.read() == b"ab"
+        else:
+            assert b"".join(req.body_io.stream) == b"ab"
+        assert wire["wsgi.input"].read() == b"TAIL"
+
+
+@pytest.mark.parametrize("length, expected", [
+    pytest.param("2", b"ab", id="overlong"),
+    pytest.param("5", None, id="short"),
+    pytest.param("3", b"abc", id="exact"),
+    pytest.param("0", b"", id="zero"),
+    pytest.param(None, b"abc", id="omitted"),
+])
 def test_blank_framing_matches_wsgi(length, expected):
-    headers = {"Content-Length": length}
-    blank = Request.blank("/upload", method="POST", body=b"abc", headers=headers)
-    try:
-        env = wsgi_environ(path="/upload", method="POST", body=b"abc", headers=headers)
-        wsgi = Request.from_wsgi(env)
+    headers = {} if length is None else {"Content-Length": length}
+    for edit in (False, True):
+        blank = Request.blank("/upload", method="POST", body=b"abc", headers=headers)
         try:
-            for req in (blank, wsgi):
-                assert req.path == "/upload"
-                assert req.content_length == int(length)
-                with pytest.raises(exc.BodyNotBufferedError):
-                    _ = req.body
-                if expected is None:
-                    with pytest.raises(exc.DisconnectionError):
-                        req.body_io.fill()
-                else:
-                    req.body_io.fill()
-                    assert req.body == expected
-            if expected is not None:
-                assert env["wsgi.input"].read() == b"c"
+            env = wsgi_environ(path="/upload", method="POST", body=b"abc", headers=headers)
+            with env["wsgi.input"] as source:
+                wsgi = Request.from_wsgi(env)
+                try:
+                    assert source.reads == 0
+                    for req, original, result in (
+                        (blank, 3 if length is None else int(length), expected),
+                        (wsgi, None if length is None else int(length), b"" if length is None else expected),
+                    ):
+                        assert req.path == "/upload"
+                        assert req.content_length == original
+                        if edit:
+                            req.headers["Content-Length"] = "1"
+                            assert req.content_length == 1
+                        with pytest.raises(exc.BodyNotBufferedError):
+                            _ = req.body
+                        assert req.body_io.is_streaming is True
+                        assert source.reads == 0
+                        if result is None:
+                            with pytest.raises(exc.DisconnectionError):
+                                req.body_io.fill()
+                            assert req.body_io.is_consumed is True
+                            with pytest.raises(exc.BodyConsumedError):
+                                _ = req.body
+                        else:
+                            req.body_io.fill()
+                            assert req.body == result
+                    if length in (None, "0"):
+                        assert source.reads == 0
+                    assert source.read() == (b"abc" if length is None else b"abc"[int(length):])
+                finally:
+                    wsgi.close()
         finally:
-            wsgi.close()
-    finally:
-        blank.close()
+            blank.close()
 
 
 @http_test

@@ -41,7 +41,7 @@ python3.10 -m venv "$local_env"
 "$local_env/bin/python" -m pytest -q tests -k test_shared_
 ```
 
-The import from outside the checkout checks the installed package; the test commands run the acceptance suite from the checkout. `conftest.py` provides the `proto` fixture and in-process WSGI/ASGI helpers. Pytest ignores `tests/reference/`. At the step 06 starting revision, all 134 cases collect; the run is red because of product stubs and legacy test or harness calls. Step 08 reconciled those nodes; the [original ledger](coverage.md#original-node-reconciliation) retains their exact IDs and the [step 09 results](step09-results.md) record the current collection, harness and target runs.
+The import from outside the checkout checks the installed package; the test commands run the acceptance suite from the checkout. `conftest.py` provides the `proto` fixture and in-process WSGI/ASGI helpers. Pytest ignores `tests/reference/`. At the step 06 starting revision, all 134 cases collect; the run is red because of product stubs and legacy test or harness calls. Step 08 reconciled those nodes; the [original ledger](coverage.md#original-node-reconciliation) retains their exact IDs. The [step 09 results](step09-results.md) and [step 10 results](step10-results.md) record the successive collection, harness and target runs.
 
 ### Upstream baselines (Python 3.12)
 
@@ -87,7 +87,7 @@ Return to the webevel checkout and use the same pinned `refs` environment:
 "$refs/env/bin/python" -m pytest -q tests --upstream -k test_shared_
 ```
 
-`--upstream` switches the shared nodes to their named reference and rejects missing or mismatched WebOb and Starlette releases. Always pair it with `-k test_shared_` for the combined run: target-only assertions are not reference tests. Without `--upstream`, the shared nodes exercise webevel and do not import either reference. A `[wsgi]` or `[asgi]` parameter (including variants with a suffix) names a **target** adapter, not an additional transport supported by a reference. Intentional differences have direct webevel assertions and a requirement link, not a parity assertion. See the [step 09 provenance and node index](coverage.md#step-09-provenance) and [run results](step09-results.md).
+`--upstream` switches the shared nodes to their named reference and rejects missing or mismatched WebOb and Starlette releases. Always pair it with `-k test_shared_` for the combined run: target-only assertions are not reference tests. Without `--upstream`, the shared nodes exercise webevel and do not import either reference. A `[wsgi]` or `[asgi]` parameter (including variants with a suffix) names a **target** adapter, not an additional transport supported by a reference. Intentional differences have direct webevel assertions and a requirement link, not a parity assertion. See the [step 09 metadata and header index](coverage.md#step-09-provenance) and the [step 10 body, upload and limit index](coverage.md#step-10-body-uploads-limits-and-incoming-disconnects) for the adapted selections and their provenance.
 
 ## Applying the contract to the suite
 
