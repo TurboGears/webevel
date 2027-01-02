@@ -35,9 +35,9 @@ async def test_ordered_headers_and_custom_status_on_wire(proto):
     response.set_cookie("theme", "dark", path="/admin")
     headers, chunks = await _emit(proto, response, "GET", "299 Custom Success", 299)
     if proto == "wsgi":
-        assert [pair for pair in headers if pair[0].lower() != "content-length"] == [
-            ("X-Trace", "first, intact"), ("x-TRACE", "caf\xe9"),
-            ("Set-Cookie", "theme=light; Path=/"), ("Set-Cookie", "theme=dark; Path=/admin"),
+        assert [(name.lower(), value) for name, value in headers if name.lower() != "content-length"] == [
+            ("x-trace", "first, intact"), ("x-trace", "caf\xe9"),
+            ("set-cookie", "theme=light; Path=/"), ("set-cookie", "theme=dark; Path=/admin"),
         ]
     else:
         assert [pair for pair in headers if pair[0] != b"content-length"] == [
@@ -193,18 +193,25 @@ def test_wsgi_public_iterator_pulls_incrementally_and_closes(pulls):
         assert activity == []
         if pulls:
             delivered = b""
-            for chunk in _wsgi_chunks(iterable, starts):
+            # Keep the live wrapper through server close so finalization cannot supply cleanup.
+            chunks = _wsgi_chunks(iterable, starts)
+            for chunk in chunks:
                 if chunk and not delivered:
                     assert activity == ["pull"]
                     assert b"\xe9a".startswith(chunk)
-                    assert starts == [("200 OK", [("Content-Type", "text/plain; charset=ISO-8859-1"),
-                                                  ("Content-Length", "6")])]
+                    [(status, headers)] = starts
+                    assert status == "200 OK"
+                    assert [(name.lower(), value) for name, value in headers] == [
+                        ("content-type", "text/plain; charset=ISO-8859-1"), ("content-length", "6"),
+                    ]
                 delivered += chunk
                 if pulls == 1 and delivered:
                     break
             assert delivered
             if pulls == 4:
                 assert delivered == b"\xe9abcde"
+            else:
+                assert "close" not in activity
     finally:
         iterable.close()
     assert activity == ["pull"] * (pulls + (pulls == 4)) + ["close"]
@@ -318,7 +325,7 @@ async def test_producer_failure_and_cleanup(proto, values, producer_fails, close
             assert starts[0][0] == "200 OK"
     else:
         with pytest.raises(error_type) as caught:
-            await capture_asgi(response.asgi, asgi_http_scope(), asgi_receive([]), sent=sent)
+            await _record_asgi_attempts(response, sent)
         observed_error = caught.value
         if emitted is None:
             if sent:
@@ -369,16 +376,16 @@ async def test_asgi_failed_send_preserves_oserror_and_closes(at):
 
     async def send(message):
         nonlocal failed_attempt, pulls_at_failure
-        attempts.append(message)
         if failed_attempt is None and (at == "start" or first_sent.is_set()):
             failed_attempt, pulls_at_failure = len(attempts), activity.copy()
             raise primary
-        if message["type"] == "http.response.body" and message.get("body"):
+        body = message.get("body", b"")
+        if message.get("type") == "http.response.body" and (not isinstance(body, bytes) or body):
             first_sent.set()
 
     with pytest.raises(OSError) as caught:
-        await asyncio.wait_for(capture_asgi(response.asgi, asgi_http_scope(), receive,
-                                            sent=sent, send=send), 2)
+        await asyncio.wait_for(_record_asgi_attempts(response, attempts, receive=receive,
+                                                     sent=sent, send=send), 2)
     assert caught.value is primary
     assert receive.calls == 0
     assert len(attempts) == failed_attempt
@@ -406,8 +413,9 @@ async def test_asgi_cancelled_send_closes_and_keeps_cancellation():
 
     async def send(message):
         nonlocal blocked_attempt, pulls_while_blocked
-        attempts.append(message)
-        if message["type"] == "http.response.body" and message.get("body") and not sending.is_set():
+        body = message.get("body", b"")
+        if (message.get("type") == "http.response.body" and
+                (not isinstance(body, bytes) or body) and not sending.is_set()):
             blocked_attempt, pulls_while_blocked = len(attempts), activity.copy()
             sending.set()
             try:
@@ -419,7 +427,7 @@ async def test_asgi_cancelled_send_closes_and_keeps_cancellation():
     async def emit():
         # Observe the error before the asyncio task boundary can replace it.
         with pytest.raises(asyncio.CancelledError) as caught:
-            await capture_asgi(response.asgi, asgi_http_scope(), asgi_receive([]), sent=sent, send=send)
+            await _record_asgi_attempts(response, attempts, sent=sent, send=send)
         assert len(cancelled_in_send) == 1 and caught.value is cancelled_in_send[0]
 
     task = asyncio.create_task(emit())
@@ -599,7 +607,7 @@ def _asgi_chunks(events, *, last_more=False):
 
 
 def _assert_body_event(event, *, more):
-    assert event["type"] == "http.response.body"
+    assert event.get("type") == "http.response.body", event
     chunk = event.get("body", b"")
     assert isinstance(chunk, bytes)
     more_body = event.get("more_body", False)
@@ -616,7 +624,26 @@ async def _attempt(proto, response, starts, sent):
             if hasattr(iterable, "close"):
                 iterable.close()
     else:
-        await capture_asgi(response.asgi, asgi_http_scope(), asgi_receive([]), sent=sent)
+        await _record_asgi_attempts(response, sent)
+
+
+async def _record_asgi_attempts(response, attempts, *, receive=None, sent=None, send=None):
+    async def capture(message):
+        # Snapshot wire fields before reuse; a malformed event must not supply the emitter's error.
+        snapshot = {"invalid": "expected an ASGI message dictionary"}
+        if isinstance(message, dict):
+            snapshot = dict.copy(message)
+            if "headers" in snapshot:
+                try:
+                    snapshot["headers"] = tuple((name, value) for name, value in snapshot["headers"])
+                except (TypeError, ValueError) as error:
+                    snapshot = {"invalid": error}
+        attempts.append(snapshot)
+        if send is not None:
+            await send(snapshot)
+            sent.append(snapshot)
+
+    await response.asgi(asgi_http_scope(), asgi_receive([]) if receive is None else receive, capture)
 
 
 def _wsgi_chunks(iterable, starts):
