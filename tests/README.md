@@ -41,7 +41,7 @@ python3.10 -m venv "$local_env"
 "$local_env/bin/python" -m pytest -q tests -k test_shared_
 ```
 
-The import from outside the checkout checks the installed package; the test commands run the acceptance suite from the checkout. `conftest.py` provides the `proto` fixture and in-process WSGI/ASGI helpers. Pytest ignores `tests/reference/`. At the step 06 starting revision, all 134 cases collect; the run is red because of product stubs and legacy test or harness calls. Step 08 reconciled those nodes; the [original ledger](coverage.md#original-node-reconciliation) retains their exact IDs. The [step 09 results](step09-results.md) and [step 10 results](step10-results.md) record the successive collection, harness and target runs.
+The import from outside the checkout checks the installed package; the test commands run the acceptance suite from the checkout. `conftest.py` provides the `proto` fixture and in-process WSGI/ASGI helpers. Pytest ignores `tests/reference/`. At the step 06 starting revision, all 134 cases collect; the run is red because of product stubs and legacy test or harness calls. Step 08 reconciled those nodes; the [original ledger](coverage.md#original-node-reconciliation) retains their exact IDs. The [step 09 results](step09-results.md), [step 10 results](step10-results.md), and [step 11 results](step11-results.md) record the successive collection, harness and target runs.
 
 ### Upstream baselines (Python 3.12)
 
