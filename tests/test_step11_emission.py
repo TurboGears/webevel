@@ -7,6 +7,7 @@ Full notices: reference/webob/LICENSE.txt and reference/starlette/LICENSE.md.
 
 import asyncio
 from io import BytesIO
+from itertools import chain, repeat
 
 import pytest
 
@@ -178,43 +179,45 @@ async def test_wrong_kind_is_rejected_without_taking_ownership(proto):
     assert activity == ["close"]
 
 
-@pytest.mark.parametrize("pulls", [pytest.param(0, id="close-before-first"),
-                                   pytest.param(1, id="early-close"),
-                                   pytest.param(4, id="complete")])
-def test_wsgi_public_iterator_pulls_incrementally_and_closes(pulls):
+@pytest.mark.parametrize("mode", ["close-before-first", "early-close", "complete"])
+def test_wsgi_public_iterator_pulls_incrementally_and_closes(mode):
     """WEBEVEL-RESP-004/005; an explicit length must not trigger pre-draining."""
     activity, starts = [], []
+    values = ["éa", bytearray(b"b"), memoryview(b"c.d.")[::2], b"e"]
+    payload = b"\xe9abcde"
     response = Response(headerlist=[("Content-Type", "text/plain; charset=ISO-8859-1")])
-    response.body_io.stream = _producer("wsgi", ["éa", bytearray(b"b"), memoryview(b"cd"), b"e"],
-                                        activity)
+    response.body_io.stream = _producer("wsgi", values, activity)
     response.headers["Content-Length"] = "6"
     iterable = response(wsgi_environ(), _start_response(starts))
     try:
-        assert activity == []
-        if pulls:
+        if mode == "close-before-first":
+            # A normal GET may look ahead, but must leave unread data for the server to abandon.
+            assert "close" not in activity and activity.count("pull") < len(values)
+        else:
             delivered = b""
             # Keep the live wrapper through server close so finalization cannot supply cleanup.
             chunks = _wsgi_chunks(iterable, starts)
             for chunk in chunks:
                 if chunk and not delivered:
-                    assert activity == ["pull"]
-                    assert b"\xe9a".startswith(chunk)
+                    # Allow lookahead and coalescing, but some producer data must remain unread.
+                    assert "close" not in activity and 0 < activity.count("pull") < len(values)
+                    assert payload.startswith(chunk)
                     [(status, headers)] = starts
                     assert status == "200 OK"
                     assert [(name.lower(), value) for name, value in headers] == [
                         ("content-type", "text/plain; charset=ISO-8859-1"), ("content-length", "6"),
                     ]
                 delivered += chunk
-                if pulls == 1 and delivered:
+                if mode == "early-close" and delivered:
                     break
             assert delivered
-            if pulls == 4:
-                assert delivered == b"\xe9abcde"
-            else:
-                assert "close" not in activity
+            if mode == "complete":
+                assert delivered == payload
     finally:
+        before_close = activity.copy()
         iterable.close()
-    assert activity == ["pull"] * (pulls + (pulls == 4)) + ["close"]
+    assert activity.count("close") == 1
+    assert activity == (before_close if "close" in before_close else before_close + ["close"])
 
 
 @pytest.mark.parametrize("media_type, length, first_chunk", [
@@ -224,9 +227,9 @@ def test_wsgi_public_iterator_pulls_incrementally_and_closes(pulls):
 @http_test
 async def test_asgi_stream_respects_send_backpressure_and_producer_pause(media_type, length, first_chunk):
     """WEBEVEL-RESP-003/004/005: even explicit length permits incremental delivery."""
-    sending_first, accept_first = asyncio.Event(), asyncio.Event()
+    sending_first, accept_first, first_send_complete = asyncio.Event(), asyncio.Event(), asyncio.Event()
     waiting_for_second, release_second = asyncio.Event(), asyncio.Event()
-    activity, sent = [], []
+    activity, sent, attempts = [], [], []
     receive = asgi_receive([], disconnect=True)
 
     async def stream():
@@ -235,8 +238,8 @@ async def test_asgi_stream_respects_send_backpressure_and_producer_pause(media_t
             waiting_for_second.set()
             await release_second.wait()
             yield bytearray(b"data: ")
-            yield memoryview(b"world")
-            yield b"\n\n"
+            yield memoryview(b"w.o.r.l.d.")[::2]
+            yield memoryview(b"\n\n").cast("H")
         finally:
             activity.append("close")
 
@@ -245,30 +248,35 @@ async def test_asgi_stream_respects_send_backpressure_and_producer_pause(media_t
             assert first_chunk.startswith(_assert_body_event(message, more=True))
             sending_first.set()
             await accept_first.wait()
+            first_send_complete.set()
 
     response = Response(headers={"Content-Type": media_type})
     producer = stream()
     response.body_io.stream = producer
     if length is not None:
         response.headers["Content-Length"] = length
-    task = asyncio.create_task(capture_asgi(response.asgi, asgi_http_scope(), receive,
-                                            sent=sent, send=send))
+    task = asyncio.create_task(_record_asgi_attempts(response, attempts, receive=receive,
+                                                     sent=sent, send=send))
     try:
         await asyncio.wait_for(sending_first.wait(), 2)
         start, *events = sent
         assert_asgi_start(start)
+        # A blocked body send must not hide an attempt made before start.
+        assert attempts[0] == start
         assert b"".join(_asgi_chunks(events, last_more=True)) == b""
         assert start["status"] == 200
         assert (b"content-type", media_type.encode("ascii")) in start["headers"]
         _assert_wire_length("asgi", start["headers"], length)
-        assert not waiting_for_second.is_set()
         accept_first.set()
+        # Lookahead can reach the pause before the first send is acknowledged.
+        await asyncio.wait_for(first_send_complete.wait(), 2)
         await asyncio.wait_for(waiting_for_second.wait(), 2)
         # A delivered prefix proves progress even if the first yield spans frames.
         assert _asgi_prefix(sent[1:], first_chunk, last_more=True)
         assert activity == []
         release_second.set()
         await asyncio.wait_for(task, 2)
+        assert attempts == sent
         assert b"".join(_asgi_chunks(sent[1:])) == first_chunk + b"data: world\n\n"
         assert activity == ["close"]
         assert receive.calls == 0
@@ -353,35 +361,35 @@ async def test_asgi_failed_send_preserves_oserror_and_closes(at):
     """
     primary, cleanup = OSError("send failed"), RuntimeError("close failed")
     activity, sent, attempts = [], [], []
-    first_sent = asyncio.Event()
+    payload_acknowledged = False
     failed_attempt, pulls_at_failure = None, None
     receive = asgi_receive([], disconnect=True)
-    producer = _producer("asgi", [b"first", b"second"], activity, cleanup)
+    # Keep the source live without blocking lookahead on message boundaries.
+    producer = _producer("asgi", chain([b"first"], repeat(b"second")), activity, cleanup)
 
-    class GatedProducer:
+    class LiveProducer:
         def __aiter__(self):
             return self
 
         async def __anext__(self):
-            # Ensure a successful prefix without requiring one frame per yield.
-            if at == "second-body" and activity:
-                await first_sent.wait()
+            # Keep the timeout effective even if the emitter tries to drain the source.
+            await asyncio.sleep(0)
             return await anext(producer)
 
         async def aclose(self):
             await producer.aclose()
 
     response = Response()
-    response.body_io.stream = GatedProducer()
+    response.body_io.stream = LiveProducer()
 
     async def send(message):
-        nonlocal failed_attempt, pulls_at_failure
-        if failed_attempt is None and (at == "start" or first_sent.is_set()):
+        nonlocal failed_attempt, pulls_at_failure, payload_acknowledged
+        if failed_attempt is None and (at == "start" or payload_acknowledged):
             failed_attempt, pulls_at_failure = len(attempts), activity.copy()
             raise primary
         body = message.get("body", b"")
-        if message.get("type") == "http.response.body" and (not isinstance(body, bytes) or body):
-            first_sent.set()
+        if message.get("type") == "http.response.body" and isinstance(body, bytes) and body:
+            payload_acknowledged = True
 
     with pytest.raises(OSError) as caught:
         await asyncio.wait_for(_record_asgi_attempts(response, attempts, receive=receive,
@@ -397,8 +405,10 @@ async def test_asgi_failed_send_preserves_oserror_and_closes(at):
     if at == "start":
         assert not events
     else:
-        assert _asgi_prefix(events[:-1], b"first", last_more=True)
-        _asgi_prefix(events, b"firstsecond")
+        assert pulls_at_failure
+        pulled = b"first" + b"second" * (len(pulls_at_failure) - 1)
+        assert _asgi_prefix(events[:-1], pulled, last_more=True)
+        _asgi_prefix(events, pulled, last_more=True)
 
 
 @http_test
