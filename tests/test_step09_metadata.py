@@ -195,6 +195,16 @@ def test_shared_blank_relative_url_normalizes_authority_path(blank_comparison, r
         assert req.relative_url(reference) == resolved
 
 
+@pytest.mark.parametrize("reference, resolved", [
+    ("/guide/..;lang=en", "https://example.test/guide/..;lang=en"),
+    (" review:guide", "https://example.test/campaign/assets/ review:guide"),
+    ("?#", "https://example.test/campaign/assets/page?#"),
+], ids=["dot-with-params", "relative-origin", "empty-query-and-fragment"])
+def test_shared_blank_relative_url_preserves_reference_boundaries(blank_comparison, reference, resolved):
+    with blank_comparison("/assets/page", base_url="https://example.test/campaign") as req:
+        assert req.relative_url(reference) == resolved
+
+
 @pytest.mark.parametrize("path, decoded, quoted", [
     ("/_.-~!$&'()*+,;=:@/bar", "/_.-~!$&'()*+,;=:@/bar", "/_.-~!$&'()*+,;=:@/bar"),
     ("/[]/bar", "/[]/bar", "/%5B%5D/bar"),

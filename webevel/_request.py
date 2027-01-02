@@ -4,7 +4,7 @@ import re
 from copy import copy
 from io import BytesIO
 from ipaddress import IPv6Address
-from urllib.parse import parse_qsl, quote, unquote_to_bytes, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, unquote_to_bytes, urlencode, urlsplit
 
 from ._collections import MultiDict, _Headers, _Params
 from ._response import _charset_param, _replace_charset, _set_header
@@ -12,6 +12,8 @@ from .exc import BodyNotBufferedError, HTTPBadRequest
 
 REQUEST_STATE = 'webevel.state'
 _PATH_SAFE = "/~!$&'()*+,;=:@"
+# Keep delimiters and whitespace as given so parsing cannot change the reference boundaries.
+_URI_REFERENCE = re.compile(r'([A-Za-z][A-Za-z0-9+.-]*:)?(//[^/?#]*)?([^?#]*)(\?[^#]*)?(#.*)?', re.DOTALL)
 _HOST = re.compile(
     r"(\[[0-9A-Fa-f:.]+\]|(?:[A-Za-z0-9._~!$&'()*+;=\-]|%[0-9A-Fa-f]{2})+)(?::([0-9]+))?"
 )
@@ -259,17 +261,21 @@ class Request:
 
     def relative_url(self, other_url, to_application=False):
         base = self.application_url.removesuffix('/') + '/' if to_application else self.path_url
-        ref = urlsplit(other_url)
-        if ref.netloc and ref.scheme in ('', 'http', 'https') and {'.', '..'}.intersection(ref.path.split('/')):
-            # urljoin skips dot-segment removal when the reference supplies an authority.
-            path = urlsplit(urljoin(base, '/.' + ref.path)).path
-            other_url = urlunsplit((ref.scheme, ref.netloc, path, ref.query, ref.fragment))
-        elif ref.path and not (ref.scheme or ref.netloc or ref.path.startswith('/')):
-            directory = urlsplit(base).path.rpartition('/')[0] + '/'
-            if '//' in directory or '//' in ref.path:
-                # Root the merged path so urljoin preserves empty segments; /. guards against a // authority.
-                other_url = urlunsplit(('', '', f'/.{directory}{ref.path}', ref.query, ref.fragment))
-        return urljoin(base, other_url)
+        if not other_url:
+            return base
+
+        base_scheme, base_authority, base_path, _, _ = _URI_REFERENCE.fullmatch(base).groups()
+        scheme, authority, path, query, fragment = _URI_REFERENCE.fullmatch(other_url).groups()
+        suffix = (query or '') + (fragment or '')
+        if scheme is None or scheme.lower() == base_scheme.lower():
+            scheme = base_scheme
+            if authority is None:
+                if not path:
+                    return base + suffix
+                authority = base_authority
+                if not path.startswith('/'):
+                    path = f"{base_path.rpartition('/')[0]}/{path}"
+        return scheme + (authority or '') + _remove_dot_segments(path) + suffix
 
     @property
     def GET(self):
@@ -427,6 +433,22 @@ class _Query(MultiDict):
     def clear(self):
         super().clear()
         self._changed = True
+
+
+def _remove_dot_segments(path):
+    segments = path.split('/')
+    result = []
+    for index, segment in enumerate(segments, 1):
+        if segment not in ('.', '..'):
+            result.append(segment)
+            continue
+        if segment == '..' and result:
+            result.pop()
+            if not result:
+                result.append('')  # The slash following the removed segment stays rooted.
+        if index == len(segments) and result:
+            result.append('')
+    return '/'.join(result)
 
 
 def _default_port(scheme):
