@@ -122,6 +122,8 @@ async def test_replacing_body_with_lazy_producer_invalidates_explicit_length(pro
     response.headers["Content-Length"] = "3"
     activity = []
     response.body_io.stream = _producer(proto, [b"replacement"], activity)
+    assert response.content_length is None
+    assert all(name.lower() != "content-length" for name, _ in response.headerlist)
     assert activity == []
     headers, chunks = await _emit(proto, response, "GET", "200 OK", 200)
     _assert_wire_length(proto, headers, None)
@@ -187,7 +189,8 @@ def test_wsgi_public_iterator_pulls_incrementally_and_closes(mode):
     payload = b"\xe9abcde"
     response = Response(headerlist=[("Content-Type", "text/plain; charset=ISO-8859-1")])
     response.body_io.stream = _producer("wsgi", values, activity)
-    response.headers["Content-Length"] = "6"
+    # The server, not the emitter, enforces the declared length.
+    response.headers["Content-Length"] = "5"
     iterable = response(wsgi_environ(), _start_response(starts))
     try:
         if mode == "close-before-first":
@@ -205,7 +208,7 @@ def test_wsgi_public_iterator_pulls_incrementally_and_closes(mode):
                     [(status, headers)] = starts
                     assert status == "200 OK"
                     assert [(name.lower(), value) for name, value in headers] == [
-                        ("content-type", "text/plain; charset=ISO-8859-1"), ("content-length", "6"),
+                        ("content-type", "text/plain; charset=ISO-8859-1"), ("content-length", "5"),
                     ]
                 delivered += chunk
                 if mode == "early-close" and delivered:
@@ -218,15 +221,17 @@ def test_wsgi_public_iterator_pulls_incrementally_and_closes(mode):
         iterable.close()
     assert activity.count("close") == 1
     assert activity == (before_close if "close" in before_close else before_close + ["close"])
+    if mode != "close-before-first":
+        _assert_body_consumed(response)
 
 
 @pytest.mark.parametrize("media_type, length, first_chunk", [
     pytest.param("text/event-stream; charset=UTF-8", None, b"data: caf\xc3\xa9\n\n", id="sse-unknown"),
-    pytest.param("text/plain; charset=ISO-8859-1", "25", b"data: caf\xe9\n\n", id="explicit-length"),
+    pytest.param("text/plain; charset=ISO-8859-1", "24", b"data: caf\xe9\n\n", id="explicit-length"),
 ])
 @http_test
 async def test_asgi_stream_respects_send_backpressure_and_producer_pause(media_type, length, first_chunk):
-    """WEBEVEL-RESP-003/004/005: even explicit length permits incremental delivery."""
+    """WEBEVEL-RESP-003/004/005: stream incrementally and leave length enforcement to the server."""
     sending_first, accept_first, first_send_complete = asyncio.Event(), asyncio.Event(), asyncio.Event()
     waiting_for_second, release_second = asyncio.Event(), asyncio.Event()
     activity, sent, attempts = [], [], []
@@ -280,6 +285,7 @@ async def test_asgi_stream_respects_send_backpressure_and_producer_pause(media_t
         assert b"".join(_asgi_chunks(sent[1:])) == first_chunk + b"data: world\n\n"
         assert activity == ["close"]
         assert receive.calls == 0
+        _assert_body_consumed(response)
     finally:
         if not task.done():
             task.cancel()
@@ -351,6 +357,7 @@ async def test_producer_failure_and_cleanup(proto, values, producer_fails, close
     assert activity == expected_activity
     if expected_error is not None:
         assert observed_error is expected_error
+    _assert_body_consumed(response)
 
 
 @pytest.mark.parametrize("at", ["start", "second-body"])
@@ -409,6 +416,7 @@ async def test_asgi_failed_send_preserves_oserror_and_closes(at):
         pulled = b"first" + b"second" * (len(pulls_at_failure) - 1)
         assert _asgi_prefix(events[:-1], pulled, last_more=True)
         _asgi_prefix(events, pulled, last_more=True)
+        _assert_body_consumed(response)
 
 
 @http_test
@@ -451,6 +459,7 @@ async def test_asgi_cancelled_send_closes_and_keeps_cancellation():
         start, *events = attempts
         assert_asgi_start(start)
         assert _asgi_prefix(events, b"firstunread")
+        _assert_body_consumed(response)
     finally:
         if not task.done():
             task.cancel()
@@ -580,6 +589,15 @@ def test_shared_webob_head_closes(pytestconfig):
         producer.close()
 
 
+def _assert_body_consumed(response):
+    # Keep lifecycle failures distinct from failures of the post-emission body API.
+    from webevel.exc import BodyConsumedError
+
+    assert response.body_io.is_consumed
+    with pytest.raises(BodyConsumedError):
+        _ = response.body
+
+
 async def _emit(proto, response, method, status, code):
     if proto == "wsgi":
         [(actual, headers)], chunks = capture_wsgi_response(response, wsgi_environ(method=method))
@@ -628,11 +646,18 @@ def _assert_body_event(event, *, more):
 async def _attempt(proto, response, starts, sent):
     if proto == "wsgi":
         iterable = response(wsgi_environ(), _start_response(starts))
+        # Check the protocol without calling it: the emitter may reject during iteration.
+        assert (callable(getattr(type(iterable), "__iter__", None)) or
+                callable(getattr(type(iterable), "__getitem__", None))), "WSGI must return a synchronous iterable"
         try:
             sent.extend(_wsgi_chunks(iterable, starts))
         finally:
-            if hasattr(iterable, "close"):
-                iterable.close()
+            # Server cleanup must not satisfy the expected emitter rejection.
+            try:
+                if hasattr(iterable, "close"):
+                    iterable.close()
+            except Exception as error:
+                pytest.fail(f"Unexpected WSGI server cleanup failure: {error!r}")
     else:
         await _record_asgi_attempts(response, sent)
 

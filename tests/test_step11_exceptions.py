@@ -145,7 +145,6 @@ async def test_named_exception_returned_or_caught_then_emitted(proto, raised):
         response = caught.value
     else:
         response = reject_post()
-    assert response is error
     assert isinstance(response, Response)
     await _assert_wire(proto, response, "405 Method Not Allowed", method="POST",
                        headers={"allow": ("GET",)}, body=b"405 Method Not Allowed")

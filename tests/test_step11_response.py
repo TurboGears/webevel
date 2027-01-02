@@ -24,8 +24,8 @@ def webob_response(pytestconfig):
     return Response
 
 
-# WebOb: test_set_response_status_{str_no_reason,str_generic_reason,code,
-# code_generic_reason}, test_set_status, test_status_code_set (public view only).
+# WebOb: test_set_response_status_{str_no_reason,str_generic_reason,code_generic_reason},
+# test_set_status, test_status_code_set (public view only).
 @pytest.mark.parametrize('operation,value,code,status', [
     pytest.param('default', None, 200, '200 OK', id='default'),
     pytest.param('construct', 201, 201, '201 Created', id='numeric-constructor'),
@@ -112,7 +112,7 @@ def test_status_integer_aliases_reject_out_of_range(attribute, value):
 
 
 # WebOb: test_content_type (default fields), test_body_set_under_body_doesnt_exist,
-# test_text_get_no_charset, test_text_set_no_charset, test_text_set_not_unicode,
+# test_text_set_no_charset, test_text_set_not_unicode,
 # test_body_set_not_unicode_or_str. Typed media changes are in test_step09_headers.py.
 def test_shared_webob_default_empty_representation(webob_response):
     response = webob_response()
