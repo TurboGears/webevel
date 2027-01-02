@@ -268,13 +268,16 @@ class BodyIO:
     def _filled(self, size):
         pass
 
-    def _stream_sync(self, body):
-        self._check_available(body)
-        if self.is_buffered:
-            yield from self._replay(body)
-            return
-        reader = object()
-        body.reserve(reader)
+    def _stream_sync(self, body, *, reader=None):
+        # Emission reserves its own reader so it can also close before the first pull.
+        dispose_on_error = reader is None
+        if dispose_on_error:
+            self._check_available(body)
+            if self.is_buffered:
+                yield from self._replay(body)
+                return
+            reader = object()
+            body.reserve(reader)
         try:
             offset = 0
             while offset < body.size:
@@ -289,19 +292,21 @@ class BodyIO:
                     break
                 yield chunk
         except Exception:
-            if self._holds(body) and body.reader is reader:
+            if dispose_on_error and self._holds(body) and body.reader is reader:
                 with suppress(Exception):
                     body.dispose_sync()
             raise
 
-    async def _stream_async(self, body):
-        self._check_available(body)
-        if self.is_buffered:
-            for chunk in self._replay(body):
-                yield chunk
-            return
-        reader = object()
-        body.reserve(reader)
+    async def _stream_async(self, body, *, reader=None):
+        dispose_on_error = reader is None
+        if dispose_on_error:
+            self._check_available(body)
+            if self.is_buffered:
+                for chunk in self._replay(body):
+                    yield chunk
+                return
+            reader = object()
+            body.reserve(reader)
         try:
             offset = 0
             while offset < body.size:
@@ -320,7 +325,7 @@ class BodyIO:
                 if chunk or isinstance(body.source, _ProducerInput):
                     yield chunk
         except (Exception, asyncio.CancelledError):
-            if self._holds(body) and body.reader is reader:
+            if dispose_on_error and self._holds(body) and body.reader is reader:
                 with suppress(Exception, asyncio.CancelledError):
                     await body.dispose_async()
             raise

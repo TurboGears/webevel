@@ -164,15 +164,16 @@ async def test_filled_mixed_producer_emits_on_either_wire(proto, producer_proto)
     assert activity == ["pull"] * 5 + ["close"]
 
 
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
 @http_test
-async def test_wrong_kind_is_rejected_without_taking_ownership(proto):
-    """WEBEVEL-RESP-002: no implicit worker for ASGI and no async producer on WSGI."""
+async def test_wrong_kind_is_rejected_without_taking_ownership(proto, method):
+    """WEBEVEL-RESP-002: neither transport takes an incompatible source, even on HEAD."""
     starts, sent, activity = [], [], []
     response = Response()
     producer_proto = "asgi" if proto == "wsgi" else "wsgi"
     response.body_io.stream = _producer(producer_proto, [b"unused"], activity)
     with pytest.raises(TypeError):
-        await _attempt(proto, response, starts, sent)
+        await _attempt(proto, response, starts, sent, method=method)
     assert starts == sent == activity == []
     assert response.body_io.is_streaming
     if producer_proto == "asgi":
@@ -180,6 +181,25 @@ async def test_wrong_kind_is_rejected_without_taking_ownership(proto):
     else:
         response.body_io.drop()
     assert activity == ["close"]
+
+
+@http_test
+async def test_missing_method_metadata_delivers_ordinary_body(proto):
+    response = Response("aé")
+    response.content_length = 19
+    if proto == "wsgi":
+        [(status, headers)], chunks = capture_wsgi_response(response, {})
+        assert status == "200 OK"
+    else:
+        receive = asgi_receive([], disconnect=True)
+        start, *events = await capture_asgi(response.asgi, {"type": "http"}, receive)
+        assert_asgi_start(start)
+        assert start["status"] == 200 and receive.calls == 0
+        headers, chunks = start["headers"], _asgi_chunks(events)
+    _assert_wire_length(proto, headers, "3")
+    assert b"".join(chunks) == b"a\xc3\xa9"
+    assert response.body == b"a\xc3\xa9"
+    assert response.content_length == 19
 
 
 @pytest.mark.parametrize("mode", ["close-before-first", "early-close", "complete"])
@@ -294,6 +314,33 @@ async def test_asgi_stream_respects_send_backpressure_and_producer_pause(media_t
         await producer.aclose()
 
 
+@http_test
+async def test_asgi_pending_send_does_not_drain_ready_producer():
+    """WEBEVEL-RESP-004/005: a blocked send must limit producer advancement."""
+    chunks = [b"x"] * 64
+    pulled, sent = [], []
+    first_payload = True
+
+    async def stream():
+        for chunk in chunks:
+            pulled.append(chunk)
+            yield chunk
+
+    async def send(message):
+        nonlocal first_payload
+        if first_payload and message["type"] == "http.response.body" and message.get("body"):
+            first_payload = False
+            # Give a concurrent reader a turn while the server is still accepting this send.
+            await asyncio.sleep(0)
+            assert len(pulled) < len(chunks)
+
+    response = Response()
+    response.body_io.stream = stream()
+    await asyncio.wait_for(_record_asgi_attempts(response, [], sent=sent, send=send), 2)
+    assert_asgi_start(sent[0])
+    assert b"".join(_asgi_chunks(sent[1:])) == b"".join(chunks)
+
+
 @pytest.mark.parametrize("values, producer_fails, close_fails, pulls, emitted", [
     pytest.param([b"first", 42], False, False, 2, b"first", id="invalid-lazy-chunk"),
     pytest.param([], True, False, 1, None, id="producer-error"),
@@ -366,7 +413,7 @@ async def test_producer_failure_and_cleanup(proto, values, producer_fails, close
 
 
 @pytest.mark.parametrize("close_fails", [False, True], ids=["close-ok", "close-error"])
-@pytest.mark.parametrize("at", ["start", "second-body"])
+@pytest.mark.parametrize("at", ["start", "second-body", "terminal-body"])
 @http_test
 async def test_asgi_failed_send_preserves_oserror_and_closes(at, close_fails):
     """WEBEVEL-RESP-005, unlike Starlette tests/test_responses.py::
@@ -378,8 +425,9 @@ async def test_asgi_failed_send_preserves_oserror_and_closes(at, close_fails):
     payload_acknowledged = False
     failed_attempt, pulls_at_failure = None, None
     receive = asgi_receive([], disconnect=True)
-    # Keep the source live without blocking lookahead on message boundaries.
-    producer = _producer("asgi", chain([b"first"], repeat(b"second")), activity, cleanup)
+    # Only the terminal-send scenario needs the source to run out of bytes.
+    values = [b"first", b"second"] if at == "terminal-body" else chain([b"first"], repeat(b"second"))
+    producer = _producer("asgi", values, activity, cleanup)
 
     class LiveProducer:
         def __aiter__(self):
@@ -398,11 +446,14 @@ async def test_asgi_failed_send_preserves_oserror_and_closes(at, close_fails):
 
     async def send(message):
         nonlocal failed_attempt, pulls_at_failure, payload_acknowledged
-        if failed_attempt is None and (at == "start" or payload_acknowledged):
+        is_body = message.get("type") == "http.response.body"
+        terminal = is_body and message.get("more_body", False) is False
+        if failed_attempt is None and (at == "start" or (at == "second-body" and payload_acknowledged)
+                                       or (at == "terminal-body" and terminal)):
             failed_attempt, pulls_at_failure = len(attempts), activity.copy()
             raise primary
         body = message.get("body", b"")
-        if message.get("type") == "http.response.body" and isinstance(body, bytes) and body:
+        if is_body and isinstance(body, bytes) and body:
             payload_acknowledged = True
 
     with pytest.raises(OSError) as caught:
@@ -412,18 +463,44 @@ async def test_asgi_failed_send_preserves_oserror_and_closes(at, close_fails):
     assert receive.calls == 0
     assert len(attempts) == failed_attempt
     assert sent == attempts[:-1]
-    assert "close" not in pulls_at_failure and activity == pulls_at_failure + ["close"]
+    if at == "terminal-body":
+        assert activity.count("close") == 1
+    else:
+        assert "close" not in pulls_at_failure and activity == pulls_at_failure + ["close"]
     start, *events = attempts
     assert_asgi_start(start)
     assert start["status"] == 200
     if at == "start":
         assert not events
+    elif at == "terminal-body":
+        assert payload_acknowledged
+        assert b"".join(_asgi_chunks(events)) == b"firstsecond"
+        _assert_body_consumed(response)
     else:
         assert pulls_at_failure
         pulled = b"first" + b"second" * (len(pulls_at_failure) - 1)
         assert _asgi_prefix(events[:-1], pulled, last_more=True)
         _asgi_prefix(events, pulled, last_more=True)
         _assert_body_consumed(response)
+
+
+@http_test
+async def test_asgi_status_error_closes_unstarted_producer():
+    primary = LookupError("status unavailable")
+    attempts, activity = [], []
+
+    class UnavailableStatus(Response):
+        @property
+        def status_code(self):
+            raise primary
+
+    response = UnavailableStatus()
+    response.body_io.stream = _producer("asgi", [b"unused"], activity, RuntimeError("close failed"))
+    with pytest.raises(LookupError) as caught:
+        await _record_asgi_attempts(response, attempts)
+    assert caught.value is primary
+    assert attempts == []
+    assert activity == ["close"]
 
 
 @http_test
@@ -704,9 +781,9 @@ def _assert_body_event(event, *, more):
     return chunk
 
 
-async def _attempt(proto, response, starts, sent):
+async def _attempt(proto, response, starts, sent, *, method="GET"):
     if proto == "wsgi":
-        iterable = response(wsgi_environ(), _start_response(starts))
+        iterable = response(wsgi_environ(method=method), _start_response(starts))
         # Check the protocol without calling it: the emitter may reject during iteration.
         assert (callable(getattr(type(iterable), "__iter__", None)) or
                 callable(getattr(type(iterable), "__getitem__", None))), "WSGI must return a synchronous iterable"
@@ -720,10 +797,10 @@ async def _attempt(proto, response, starts, sent):
             except Exception as error:
                 pytest.fail(f"Unexpected WSGI server cleanup failure: {error!r}")
     else:
-        await _record_asgi_attempts(response, sent)
+        await _record_asgi_attempts(response, sent, method=method)
 
 
-async def _record_asgi_attempts(response, attempts, *, receive=None, sent=None, send=None):
+async def _record_asgi_attempts(response, attempts, *, receive=None, sent=None, send=None, method="GET"):
     async def capture(message):
         # Snapshot wire fields before reuse; a malformed event must not supply the emitter's error.
         snapshot = {"invalid": "expected an ASGI message dictionary"}
@@ -739,7 +816,7 @@ async def _record_asgi_attempts(response, attempts, *, receive=None, sent=None, 
             await send(snapshot)
             sent.append(snapshot)
 
-    await response.asgi(asgi_http_scope(), asgi_receive([]) if receive is None else receive, capture)
+    await response.asgi(asgi_http_scope(method=method), asgi_receive([]) if receive is None else receive, capture)
 
 
 def _wsgi_chunks(iterable, starts):
