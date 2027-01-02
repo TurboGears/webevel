@@ -84,6 +84,7 @@ check tests/test_step09_negotiation.py \
 check tests/test_step09_headers.py -k 'not (response_header_views_stay_in_sync or shared_webob_response_header_views or shared_starlette_response_headers or shared_webob_request_raw_headers or shared_starlette_request_headers or request_header_pairs_and_mutation or typed_preferences_and_conditionals_do_not_change_ordinary_wire)'
 check tests/test_response_core.py -k 'cookie or etag'
 check tests/test_step11_response.py -k cookie
+check tests/test_step10_uploads.py::test_multipart_after_content_type_change_and_restore
 ```
 
 Lazy ETag checks need 17's producer lifecycle. Whether typed values accidentally affect ordinary emission, and whether separate cookies survive raw delivery, need 21.

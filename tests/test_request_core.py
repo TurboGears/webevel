@@ -62,6 +62,11 @@ async def test_headers_mapping(proto):
         assert req.headers["user-agent"] == "tester"
         assert req.content_type == "text/html"
         assert req.user_agent == "tester"
+        assert req.headers.pop("content-type", default=None) == "text/html"
+        assert req.content_type == ""
+        assert req.headers.pop("content-type", default=None) is None
+        with pytest.raises(KeyError):
+            req.headers.pop("content-type")
 
 
 @http_test

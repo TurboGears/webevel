@@ -7,10 +7,17 @@ from io import BytesIO
 from ipaddress import IPv6Address
 from urllib.parse import parse_qsl, quote, unquote_to_bytes, urlencode, urlsplit
 
+from ._accept import _EncodingPreferences, _LanguagePreferences, _MediaPreferences
 from ._body import BodyIO, _parse_content_length
-from ._collections import MultiDict, _Headers, _Params
+from ._collections import MultiDict, _Headers, _MISSING, _Params
+from ._cookies import _parse_cookies
+from ._header_values import (
+    _cache_control_property, _conditional_tags, _date_header, _header_property,
+    _parse_authorization, _parse_if_range, _parse_range, _request_header,
+    _serialize_authorization, _serialize_if_range, _serialize_range, _set_header,
+)
 from ._multipart import _MEDIA_TYPE, _parse_multipart, _require_utf8
-from ._response import _charset_param, _replace_charset, _set_header
+from ._response import _charset_param, _replace_charset
 from .exc import HTTPBadRequest
 
 REQUEST_STATE = 'webevel.state'
@@ -38,7 +45,7 @@ class Request:
 
     @classmethod
     def from_wsgi(cls, environ):
-        headers = _Headers(
+        headers = _RequestHeaders(
             (name.removeprefix('HTTP_').replace('_', '-'), value)
             for name, value in environ.items()
             if name.startswith('HTTP_') or (name in ('CONTENT_TYPE', 'CONTENT_LENGTH') and value != '')
@@ -66,8 +73,8 @@ class Request:
             path = path[len(mount):]
         listener = scope.get('server')
         client = scope.get('client')
-        headers = _Headers((name.decode('latin-1'), value.decode('latin-1'))
-                           for name, value in scope.get('headers', ()))
+        headers = _RequestHeaders((name.decode('latin-1'), value.decode('latin-1'))
+                                  for name, value in scope.get('headers', ()))
         return cls._from_http(
             method=scope['method'], scheme=scope.get('scheme', 'http'),
             http_version=f"HTTP/{scope['http_version']}",
@@ -107,7 +114,7 @@ class Request:
                 raise ValueError('Invalid HTTP origin') from exc
         else:
             name, port = 'localhost', default_port
-        headers = _Headers(() if headers is None else headers)
+        headers = _RequestHeaders(() if headers is None else headers)
         if content_type is not None:
             headers.setdefault('Content-Type', content_type)
         headers.setdefault('Content-Length', str(len(body)))
@@ -122,7 +129,7 @@ class Request:
         clone = copy(self)
         clone._body_io = self.body_io._copy()
         clone._owns_body = False
-        clone._headers = _Headers(self._headers.items())
+        clone._headers = _RequestHeaders(self._headers.items())
         if self._query is not None and self._query._changed:
             clone._query_text = self.query_string
         clone._query = None
@@ -374,6 +381,39 @@ class Request:
     def content_length(self):
         self.content_length = None
 
+    authorization = _header_property('Authorization', parse=_parse_authorization,
+                                     serialize=_serialize_authorization, request=True)
+    user_agent = _header_property('User-Agent')
+    referer = _header_property('Referer')
+    date = _date_header('Date', request=True)
+    if_modified_since = _date_header('If-Modified-Since', request=True)
+    if_unmodified_since = _date_header('If-Unmodified-Since', request=True)
+    cache_control = _cache_control_property(request=True)
+    if_match = _conditional_tags('If-Match', strong=True)
+    if_none_match = _conditional_tags('If-None-Match', strong=False)
+    if_range = _header_property('If-Range', parse=_parse_if_range, serialize=_serialize_if_range, request=True)
+    range = _header_property('Range', parse=_parse_range, serialize=_serialize_range, request=True)
+
+    @property
+    def is_xhr(self):
+        return self.headers.get('X-Requested-With') == 'XMLHttpRequest'
+
+    @property
+    def accept(self):
+        return _request_header(self.headers, 'Accept', _MediaPreferences, list_field=True)
+
+    @property
+    def accept_encoding(self):
+        return _request_header(self.headers, 'Accept-Encoding', _EncodingPreferences, list_field=True)
+
+    @property
+    def accept_language(self):
+        return _request_header(self.headers, 'Accept-Language', _LanguagePreferences, list_field=True)
+
+    @property
+    def cookies(self):
+        return _parse_cookies(self.headers.getall('Cookie'))
+
     @classmethod
     def _from_http(cls, *, method, scheme, http_version, listener, peer, mount, path, raw_path,
                    query, headers, state, source, original_lengths, input_terminated=False, is_asgi=False):
@@ -410,17 +450,16 @@ class Request:
     def _form(self, media_type):
         body_io = self.body_io
         body_io._check_buffered()
-        if media_type == _MULTIPART:
-            key = self._media_field()
-        else:
-            # Every accepted charset uses the same decoder, so aliases share one parsed view.
+        if media_type == _URLENCODED:
             _require_utf8(self.charset)
-            key = _URLENCODED
+        # A revision also distinguishes edits undone before the next form access.
+        key = media_type, self._headers._media_revision
         cached = body_io._form_cache
         if cached is not None and cached[0] == key:
             return cached[1]
         if media_type == _MULTIPART:
-            pairs = _parse_multipart(key, read_at=body_io._read_buffered_at, body_size=body_io._buffered_size,
+            pairs = _parse_multipart(self._media_field(), read_at=body_io._read_buffered_at,
+                                     body_size=body_io._buffered_size,
                                      make_upload=body_io._make_upload, max_files=self.MAX_FILES,
                                      max_fields=self.MAX_FIELDS, max_field_size=self.MAX_FIELD_SIZE)
         else:
@@ -460,6 +499,35 @@ class Request:
         if len(fields) != 1 or not _MEDIA_TYPE.fullmatch(field):
             raise HTTPBadRequest('Invalid Content-Type')
         return field
+
+
+class _RequestHeaders(_Headers):
+    """Track edits to the field that controls interpretation of buffered forms."""
+
+    _media_revision = 0
+
+    def add(self, key, value):
+        super().add(key, value)
+        self._media_revision += key.lower() == 'content-type'
+
+    def __delitem__(self, key):
+        super().__delitem__(key)
+        self._media_revision += key.lower() == 'content-type'
+
+    def pop(self, key, default=_MISSING):
+        changed = key.lower() == 'content-type' and key in self
+        value = super().pop(key, default)
+        self._media_revision += changed
+        return value
+
+    def popitem(self):
+        pair = super().popitem()
+        self._media_revision += pair[0].lower() == 'content-type'
+        return pair
+
+    def clear(self):
+        self._media_revision += 'Content-Type' in self
+        super().clear()
 
 
 class _Query(MultiDict):

@@ -2,10 +2,17 @@
 
 import json
 import re
+from base64 import b64encode
 from email.message import Message
+from hashlib import md5
 
 from ._body import BodyIO
 from ._collections import _Headers
+from ._cookies import _cookie_field
+from ._header_values import (
+    _cache_control_property, _date_header, _header_property, _parse_content_range,
+    _parse_etag, _serialize_content_range, _serialize_etag, _set_header,
+)
 
 _OMITTED = object()
 
@@ -155,17 +162,35 @@ class Response:
     def content_length(self):
         self.content_length = None
 
-    @property
-    def location(self):
-        return self.headers.get('Location')
+    location = _header_property('Location')
+    content_disposition = _header_property('Content-Disposition')
+    accept_ranges = _header_property('Accept-Ranges')
+    date = _date_header('Date')
+    last_modified = _date_header('Last-Modified')
+    expires = _date_header('Expires')
+    cache_control = _cache_control_property()
+    content_range = _header_property('Content-Range', parse=_parse_content_range, serialize=_serialize_content_range)
+    etag = _header_property('ETag', parse=_parse_etag, serialize=_serialize_etag)
 
-    @location.setter
-    def location(self, value):
-        _set_header(self.headers, 'Location', value)
+    def md5_etag(self, body=None, set_content_md5=False):
+        if body is None:
+            body = self.body
+        digest = b64encode(md5(body, usedforsecurity=False).digest()).decode('ascii')
+        self.etag = digest.rstrip('=')
+        if set_content_md5:
+            self.headers['Content-MD5'] = digest
 
-    @location.deleter
-    def location(self):
-        self.location = None
+    def set_cookie(self, name, value='', max_age=None, path='/', domain=None, secure=False,
+                   httponly=False, comment=None, expires=None, overwrite=False, samesite=None):
+        field = _cookie_field(name, value, max_age, path, domain, secure, httponly, comment, expires, samesite)
+        if overwrite:
+            self.headerlist[:] = [pair for pair in self.headerlist
+                                  if not (pair[0].lower() == 'set-cookie'
+                                          and pair[1].partition('=')[0].strip(' \t') == name)]
+        self.headers.add('Set-Cookie', field)
+
+    def delete_cookie(self, name, path='/', domain=None):
+        self.set_cookie(name, None, path=path, domain=domain)
 
     @property
     def body_io(self):
@@ -263,13 +288,6 @@ def _with_default_charset(value):
     if value.lstrip().lower().startswith('text/') and _charset_param(value) is None:
         return f'{value}; charset=UTF-8'
     return value
-
-
-def _set_header(headers, name, value):
-    if value is not None:
-        headers[name] = value
-    elif name in headers:
-        del headers[name]
 
 
 def _charset_param(value):
