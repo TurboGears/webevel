@@ -2,7 +2,6 @@
 
 import json
 import re
-from codecs import lookup
 from copy import copy
 from io import BytesIO
 from ipaddress import IPv6Address
@@ -10,6 +9,7 @@ from urllib.parse import parse_qsl, quote, unquote_to_bytes, urlencode, urlsplit
 
 from ._body import BodyIO, _parse_content_length
 from ._collections import MultiDict, _Headers, _Params
+from ._multipart import _MEDIA_TYPE, _parse_multipart, _require_utf8
 from ._response import _charset_param, _replace_charset, _set_header
 from .exc import HTTPBadRequest
 
@@ -22,9 +22,6 @@ _URI_REFERENCE = re.compile(r'([A-Za-z][A-Za-z0-9+.-]*:)?(//[^/?#]*)?([^?#]*)(\?
 _HOST = re.compile(
     r"(\[[0-9A-Fa-f:.]+\]|(?:[A-Za-z0-9._~!$&'()*+;=\-]|%[0-9A-Fa-f]{2})+)(?::([0-9]+))?"
 )
-_TOKEN = r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+"
-_QUOTED = r'"(?:[\t !#-\[\]-~\x80-\xff]|\\[\t -~\x80-\xff])*"'
-_MEDIA_TYPE = re.compile(rf'{_TOKEN}/{_TOKEN}(?:[ \t]*;(?:[ \t]*{_TOKEN}=(?:{_TOKEN}|{_QUOTED}))?)*')
 
 
 class Request:
@@ -32,6 +29,9 @@ class Request:
 
     TRUST_PROXY = True
     MAX_BUFFERED_BODY_SIZE = 1024 ** 3
+    MAX_FILES = 1000
+    MAX_FIELDS = 1000
+    MAX_FIELD_SIZE = 1024 ** 2
     url_encoding = 'UTF-8'
     websocket = None
     _state_snapshot = None
@@ -134,7 +134,7 @@ class Request:
         return clone
 
     def close(self):
-        return self.body_io._close_owner() if self._owns_body else self.body_io.drop()
+        return self.body_io._close(owner=self._owns_body)
 
     @property
     def headers(self):
@@ -315,22 +315,14 @@ class Request:
     @property
     def POST(self):
         media_type = self._form_media_type()
-        if media_type == _URLENCODED:
-            return self._urlencoded_form()
-        if media_type == _MULTIPART:
-            self.body_io._check_buffered()
-            raise NotImplementedError
-        return _Params({})
+        return self._form(media_type) if media_type else _Params({})
 
     def read_params(self):
         if self.body_io.is_async:
             return self._read_params_async()
-        media_type = self._form_media_type()
-        if media_type:
+        if media_type := self._form_media_type():
             self.body_io.fill()
-            # Multipart uses the same acquisition limit, but has no part parser here.
-            if media_type == _URLENCODED:
-                self._urlencoded_form()
+            self._form(media_type)
 
     @property
     def params(self):
@@ -402,8 +394,8 @@ class Request:
     async def _read_params_async(self):
         if self._form_media_type():
             await self.body_io.fill()
-            if self._form_media_type() == _URLENCODED:
-                self._urlencoded_form()
+            if media_type := self._form_media_type():
+                self._form(media_type)
 
     def _form_media_type(self):
         if self.method in ('GET', 'HEAD'):
@@ -415,24 +407,30 @@ class Request:
             return _URLENCODED
         return None
 
-    def _urlencoded_form(self):
+    def _form(self, media_type):
         body_io = self.body_io
         body_io._check_buffered()
-        charset = self.charset
-        try:
-            encoding = lookup(charset).name
-        except LookupError as exc:
-            raise HTTPBadRequest('Unknown form charset') from exc
-        if encoding != 'utf-8':
-            raise HTTPBadRequest('URL-encoded forms require UTF-8')
-        # Every accepted charset uses the same decoder, so aliases share one parsed view.
-        if body_io._form_cache is None:
+        if media_type == _MULTIPART:
+            key = self._media_field()
+        else:
+            # Every accepted charset uses the same decoder, so aliases share one parsed view.
+            _require_utf8(self.charset)
+            key = _URLENCODED
+        cached = body_io._form_cache
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        if media_type == _MULTIPART:
+            pairs = _parse_multipart(key, read_at=body_io._read_buffered_at, body_size=body_io._buffered_size,
+                                     make_upload=body_io._make_upload, max_files=self.MAX_FILES,
+                                     max_fields=self.MAX_FIELDS, max_field_size=self.MAX_FIELD_SIZE)
+        else:
             try:
                 pairs = _urlencoded_pairs(self.body)
             except UnicodeDecodeError as exc:
                 raise HTTPBadRequest('Invalid UTF-8 in the form body') from exc
-            body_io._form_cache = _Params(MultiDict(pairs))
-        return body_io._form_cache
+        form = _Params(MultiDict(pairs))
+        body_io._form_cache = key, form
+        return form
 
     def _routing_text(self, value):
         if isinstance(value, bytes):

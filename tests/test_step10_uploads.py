@@ -6,8 +6,12 @@ Full notice: reference/webob/LICENSE.txt.
 
 import asyncio
 import io
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from errno import ENOSPC
 from pathlib import Path
+from tempfile import NamedTemporaryFile, SpooledTemporaryFile
+from threading import Event
 
 import pytest
 
@@ -164,6 +168,10 @@ async def test_split_multipart_replay_and_upload_cursors(proto, fill_only):
     pytest.param("multipart/form-data; boundary=FOO", b"--FOO\r\nContent-Disposition: form-data\r\n\r\n123\r\n--FOO--",
                  id="missing-name"),
     pytest.param(MEDIA_TYPE, BODY.replace(b"caf\xc3\xa9", b"caf\xff"), id="invalid-utf8"),
+    pytest.param(MEDIA_TYPE, BODY.removesuffix(b"\r\n") + b"unexpected", id="false-closing-suffix"),
+    pytest.param(MEDIA_TYPE, BODY.replace(b"name=\"tag\"", b"name=\"tag\"junk"), id="invalid-disposition"),
+    pytest.param(MEDIA_TYPE, BODY.replace(b"X-Part: first", b"X-Part: fir\x00st"), id="invalid-header-value"),
+    pytest.param(MEDIA_TYPE + "; charset=latin-1", BODY, id="invalid-outer-charset"),
 ])
 @http_test
 async def test_invalid_multipart_fails_at_parse_without_partial_form(proto, media_type, body):
@@ -241,6 +249,240 @@ async def test_materialize_full_upload_and_preserve_explicit_destinations(proto,
 
 
 @http_test
+async def test_managed_materialization_closes_writer_before_returning_path(proto, monkeypatch):
+    writers = []
+
+    def capture_writer(**options):
+        writer = NamedTemporaryFile(**options)
+        writers.append(writer)
+        return writer
+
+    monkeypatch.setattr("webevel._body.NamedTemporaryFile", capture_writer)
+    async with make_request(proto, body=BODY, method="POST", headers=_headers(BODY)) as (req, _):
+        await _acquire(proto, req)
+        path = req.POST["a"].materialize()
+        [writer] = writers
+        assert writer.closed
+        assert path.read_bytes() == FIRST
+    assert not path.exists()
+
+
+@http_test
+async def test_asgi_cancellation_does_not_leave_unpublished_managed_file(tmp_path, monkeypatch):
+    loop = asyncio.get_running_loop()
+    writer_exiting, resume_writer = asyncio.Event(), Event()
+
+    class PausedWriter:
+        def __init__(self, **options):
+            self.writer = NamedTemporaryFile(dir=tmp_path, **options)
+            self.name = self.writer.name
+            self.write = self.writer.write
+
+        def __enter__(self):
+            return self.writer.__enter__()
+
+        def __exit__(self, *exc_info):
+            loop.call_soon_threadsafe(writer_exiting.set)
+            try:
+                assert resume_writer.wait(15), "test did not release the paused writer"
+            finally:
+                self.writer.__exit__(*exc_info)
+
+    monkeypatch.setattr("webevel._body.NamedTemporaryFile", PausedWriter)
+    async with make_request("asgi", body=BODY, method="POST", headers=_headers(BODY)) as (req, _):
+        await req.read_params()
+        worker = asyncio.create_task(asyncio.to_thread(req.POST["a"].materialize))
+
+        async def controller():
+            try:
+                await asyncio.shield(worker)
+            finally:
+                await req.close()
+
+        task = asyncio.create_task(controller())
+        try:
+            await asyncio.wait_for(writer_exiting.wait(), 5)
+            [path] = tmp_path.iterdir()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, 5)
+        finally:
+            resume_writer.set()
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, worker, return_exceptions=True)
+        with pytest.raises(ValueError, match="closed upload"):
+            worker.result()
+        assert not path.exists()
+
+
+@pytest.mark.parametrize("managed", [False, True], ids=["caller-path", "managed-path"])
+@http_test
+async def test_materialize_removes_partial_output_on_write_failure(proto, managed, tmp_path, monkeypatch):
+    failure = OSError(ENOSPC, "simulated full disk")
+
+    def fail_after_partial_write(output):
+        write = output.write
+
+        def write_partial(data):
+            write(data[:3])
+            output.flush()
+            with open(output.name, "rb") as partial:
+                assert partial.read() == FIRST[:3]
+            raise failure
+
+        output.write = write_partial
+        return output
+
+    async with make_request(proto, body=BODY, method="POST", headers=_headers(BODY)) as (req, _):
+        await _acquire(proto, req)
+        upload = req.POST["a"]
+        owned = upload.materialize(tmp_path / "owned")
+        assert upload.file.read(2) == FIRST[:2]
+        with monkeypatch.context() as filesystem:
+            if managed:
+                filesystem.setattr("webevel._body.NamedTemporaryFile", lambda **options:
+                                   fail_after_partial_write(NamedTemporaryFile(dir=tmp_path, **options)))
+            else:
+                open_path = Path.open
+                filesystem.setattr(Path, "open", lambda path, *args, **kwargs:
+                                   fail_after_partial_write(open_path(path, *args, **kwargs)))
+            with pytest.raises(OSError) as caught:
+                upload.materialize(None if managed else tmp_path / "partial")
+            assert caught.value is failure
+        assert list(tmp_path.iterdir()) == [owned]
+        assert req.body == BODY
+        assert upload.file.tell() == 2
+        assert upload.file.read() == FIRST[2:]
+    assert owned.read_bytes() == FIRST
+
+
+@pytest.mark.parametrize("copy_destination", [False, True], ids=["same-scope", "copy-scope"])
+@http_test
+async def test_explicit_materialization_survives_reuse_of_former_managed_path(
+        proto, copy_destination, tmp_path, monkeypatch):
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    async with make_request(proto, body=BODY, method="POST", headers=_headers(BODY)) as (req, _):
+        await _acquire(proto, req)
+        former_managed = req.POST["a"].materialize()
+        moved = former_managed.rename(tmp_path / "moved")
+        alias_dir = tmp_path / "alias"
+        alias_dir.mkdir()
+        destination = alias_dir / ".." / former_managed.name
+        writer = req.copy() if copy_destination else req
+        assert writer.POST["b"].materialize(destination) == destination
+    assert former_managed.read_bytes() == SECOND
+    assert moved.read_bytes() == FIRST
+
+
+@http_test
+async def test_explicit_upload_from_independent_request_survives_managed_path_reuse(proto, tmp_path, monkeypatch):
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    async with make_request(proto, body=BODY, method="POST", headers=_headers(BODY)) as (owner, _):
+        await _acquire(proto, owner)
+        destination = owner.POST["a"].materialize()
+        moved = destination.rename(tmp_path / "moved")
+        async with make_request(proto, body=BODY, method="POST", headers=_headers(BODY)) as (writer, _):
+            await _acquire(proto, writer)
+            assert writer.POST["b"].materialize(destination) == destination
+        assert destination.read_bytes() == SECOND
+    assert destination.read_bytes() == SECOND
+    assert moved.read_bytes() == FIRST
+
+
+def test_explicit_upload_retires_former_owner_before_writing(tmp_path, monkeypatch):
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    with (closing(Request.blank(method="POST", content_type=MEDIA_TYPE, body=BODY)) as owner,
+          closing(Request.blank(method="POST", content_type=MEDIA_TYPE, body=BODY)) as writer):
+        owner.read_params()
+        writer.read_params()
+        destination = owner.POST["a"].materialize()
+        destination.unlink()
+        open_path = Path.open
+
+        def close_owner_during_write(path, *args, **kwargs):
+            output = open_path(path, *args, **kwargs)
+            write = output.write
+
+            def write_after_close(data):
+                executor.submit(owner.close).result(timeout=5)
+                return write(data)
+
+            output.write = write_after_close
+            return output
+
+        with ThreadPoolExecutor(max_workers=1) as executor, monkeypatch.context() as filesystem:
+            filesystem.setattr(Path, "open", close_owner_during_write)
+            assert writer.POST["b"].materialize(destination) == destination
+        assert destination.read_bytes() == SECOND
+
+
+@http_test
+async def test_upload_type_excludes_parameters_without_changing_content_type_header(proto):
+    content_type = "Text/Plain ; charset=UTF-8"
+    envelope = BODY.replace(b"application/x-test", content_type.encode("ascii"))
+    async with make_request(proto, body=envelope, method="POST", headers=_headers(envelope)) as (req, _):
+        await _acquire(proto, req)
+        upload = req.POST["a"]
+        assert upload.type == "Text/Plain"
+        assert upload.headers["Content-Type"] == content_type
+        assert upload.value == FIRST
+
+
+@http_test
+async def test_multipart_accepts_headers_spanning_scan_windows(proto):
+    large = b'x' * (128 * 1024)
+    envelope = (b'--step10\r\nContent-Disposition: form-data; name="a"; filename="a"\r\n'
+                b'X-Large: ' + large + b'\r\n--step10-like: header\r\n\r\n' + FIRST + b'\r\n--step10--\r\n')
+    async with make_request(proto, body=envelope, method="POST", headers=_headers(envelope)) as (req, _):
+        await _acquire(proto, req)
+        assert req.POST["a"].headers["x-large"] == large.decode()
+        assert req.POST["a"].headers["--step10-like"] == "header"
+        assert req.POST["a"].value == FIRST
+
+
+@pytest.mark.parametrize("tail", [
+    pytest.param(b'\r\n--step10--\r\n', id="final"),
+    pytest.param(b'\r\n' + TEXT_PART + b'--step10--\r\n', id="next-part"),
+    pytest.param(b'\r\n\r\n--step10--\r\n', id="blank-line-in-payload"),
+])
+@http_test
+async def test_multipart_rejects_missing_header_separator_before_large_payload(proto, tail):
+    envelope = (b'--step10\r\nContent-Disposition: form-data; name="a"; filename="a"\r\n'
+                + b'x' * (2 * 1024 * 1024) + tail)
+    async with make_request(proto, body=envelope, method="POST", headers=_headers(envelope)) as (req, _):
+        await _acquire(proto, req, fill_only=True)
+        with pytest.raises(exc.HTTPBadRequest):
+            _ = req.POST
+        assert req.body == envelope
+
+
+@http_test
+async def test_drop_closes_spool_when_only_managed_path_remains(proto, monkeypatch):
+    def capture_spool(**options):
+        spool = SpooledTemporaryFile(**options)
+        spools.append(spool)
+        return spool
+
+    spools = []
+    monkeypatch.setattr("webevel._body.SpooledTemporaryFile", capture_spool)
+    payload = b'a' * (2 * 1024 * 1024)
+    envelope = BODY.replace(FIRST, payload)
+    async with make_request(proto, body=envelope, method="POST", headers=_headers(envelope)) as (req, _):
+        await _acquire(proto, req)
+        path = req.POST["a"].materialize()
+        [spool] = spools
+        assert not spool.closed
+        if proto == "wsgi":
+            req.body_io.drop()
+        else:
+            await req.body_io.drop()
+        assert spool.closed
+        assert path.read_bytes() == payload
+    assert not path.exists()
+
+
+@http_test
 async def test_drop_and_copy_close_keep_other_upload_views_alive(proto):
     async with make_request(proto, body=BODY, method="POST", query_string="tag=query",
                             headers=_headers(BODY)) as (req, wire):
@@ -291,6 +533,72 @@ async def test_drop_and_copy_close_keep_other_upload_views_alive(proto):
         assert not original_path.exists()
         assert not orphan_path.exists()
     # make_request closes the original again, even after it finalized the remaining copy.
+
+
+@http_test
+async def test_disk_backed_multipart_views_survive_reparse_and_drop(proto):
+    first_head = b'--step10\r\nContent-Disposition: form-data; name="a"; filename="a"\r\n\r\n'
+    # Put a false close across a scan window, and the next part beyond spool rollover.
+    first = b'a' * (65536 - len(first_head) - 3) + b'\r\n--step10--wrong\r\n' + b'b' * (1024 * 1024) + b'end'
+    second_head = b'\r\n--step10 \t\r\nContent-Disposition: form-data; name="a"; filename="b"\r\n\r\n'
+    envelope = first_head + first + second_head + SECOND + b'\r\n--step10--'
+    async with make_request(proto, body=envelope, method="POST", headers=_headers(envelope)) as (req, wire):
+        await _acquire(proto, req, fill_only=True)
+        reads = _body_reads(proto, wire)
+        a, b = req.POST.getall("a")
+        assert (a.size, b.size) == (len(first), len(SECOND))
+        assert a.file.seek(-3, io.SEEK_END) == len(first) - 3
+        assert b.file.read(2) == SECOND[:2]
+        assert req.body_io.file.read(len(first_head)) == first_head
+        assert a.file.read(20) == b'end'
+        assert b.file.read(20) == SECOND[2:]
+        assert b"".join(a.stream) == first
+        assert a.file.read(1) == b""
+
+        req.headers["Content-Type"] = "application/x-www-form-urlencoded"
+        with pytest.raises(exc.HTTPBadRequest):
+            _ = req.POST
+        req.headers["Content-Type"] = MEDIA_TYPE + "; charset=utf8"
+        new_a, _ = req.POST.getall("a")
+        assert new_a.file.read(2) == b"aa"
+        assert a.file.tell() == len(first)
+        assert _body_reads(proto, wire) == reads
+
+        path = new_a.materialize()
+        cursor = new_a.file
+        del new_a
+        copy = req.copy()
+        copied_path = copy.POST["a"].materialize()
+        assert copied_path.read_bytes() == SECOND
+        if proto == "wsgi":
+            copy.body_io.drop()
+            copy.close()
+            req.body_io.drop()
+        else:
+            await copy.body_io.drop()
+            await copy.close()
+            await req.body_io.drop()
+        assert not copied_path.exists()
+        assert path.read_bytes() == first
+        assert cursor.read(2) == b"aa"
+        assert b.peek(4) == SECOND
+    _assert_upload_released(path, cursor)
+    assert a.file.closed and b.file.closed
+
+
+@http_test
+async def test_multipart_accepts_mime_framing_and_folded_part_headers(proto):
+    media_type = 'multipart/form-data; boundary="part : one"'
+    envelope = (
+        b'preamble\r\n--part : one \t\r\n'
+        b'Content-Disposition: form-data;\r\n\tname="key;\\\"quoted"\r\n'
+        b'Content-Type: text/plain;\r\n charset="utf8"\r\n\r\n'
+        b'line 1\nline 2\r\n--part : one--\t\r\nepilogue'
+    )
+    async with make_request(proto, body=envelope, method="POST", headers=_headers(envelope, media_type)) as (req, _):
+        await _acquire(proto, req)
+        assert list(req.POST.items()) == [('key;"quoted', 'line 1\nline 2')]
+        assert req.body == envelope
 
 
 @pytest.mark.parametrize("limit", [pytest.param(None, id="complete"), pytest.param(1, id="early-close"),

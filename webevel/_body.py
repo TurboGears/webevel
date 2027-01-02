@@ -3,16 +3,20 @@
 import asyncio
 import re
 from collections.abc import AsyncIterable, Iterable
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from functools import cached_property
 from io import BufferedReader, RawIOBase, SEEK_CUR, SEEK_END, SEEK_SET, UnsupportedOperation
 from operator import index
-from tempfile import SpooledTemporaryFile
+from pathlib import Path
+from tempfile import NamedTemporaryFile, SpooledTemporaryFile
 from threading import Lock
 from weakref import WeakSet, ref
 
 _CHUNK_SIZE = 64 * 1024
 _SPOOL_SIZE = 1024 * 1024
+# Each entry is both the cleanup token and the lock for that destination.
+_MANAGED_PATH_OWNERS = {}
+_MANAGED_PATH_LOCK = Lock()
 
 
 class BodyIO:
@@ -81,8 +85,16 @@ class BodyIO:
             clone._release()
         return clone
 
-    def _close_owner(self):
-        return self._drop_async(owner=True) if self.is_async else self._drop_sync(owner=True)
+    def _close(self, *, owner):
+        if self.is_async:
+            return self._drop_async(owner=owner, close=True)
+        return self._drop_sync(owner=owner, close=True)
+
+    def _make_upload(self, start, size, filename, content_type, headers):
+        if self._uploads is None:
+            self._uploads = _UploadScope(self._body)
+            self._body.uploads.add(self._uploads)
+        return UploadedFile(self._uploads, start, size, filename, content_type, headers)
 
     def _check_replaceable(self):
         if self._body.source is not None or self._body.acquiring:
@@ -108,6 +120,7 @@ class BodyIO:
         self._file = None
         # A parsed form belongs to this handle, not to the storage shared by copies.
         self._form_cache = None
+        self._uploads = None
         self._released = False
         body.handles.add(self)
 
@@ -122,15 +135,31 @@ class BodyIO:
         self._released = True
         self._body.handles.discard(self)
 
-    def _drop_sync(self, owner=False):
-        self._release()
-        if owner or not self._body.handles:
-            self._body.dispose_sync()
+    def _drop_sync(self, *, owner=False, close=False):
+        try:
+            self._release()
+            if close:
+                self._close_uploads(owner)
+        finally:
+            if owner or not self._body.has_views:
+                self._body.dispose_sync()
 
-    async def _drop_async(self, owner=False):
-        self._release()
-        if owner or not self._body.handles:
-            await self._body.dispose_async(explicit=True)
+    async def _drop_async(self, *, owner=False, close=False):
+        try:
+            self._release()
+            if close:
+                self._close_uploads(owner)
+        finally:
+            if owner or not self._body.has_views:
+                await self._body.dispose_async(explicit=True)
+
+    def _close_uploads(self, owner):
+        scopes = self._body.uploads
+        with ExitStack() as cleanup:
+            for scope in tuple(scopes) if owner else (self._uploads,):
+                if scope in scopes:
+                    scopes.remove(scope)
+                    cleanup.callback(scope.close)
 
     def _holds(self, body):
         return not self._released and self._body is body
@@ -144,9 +173,17 @@ class BodyIO:
         if not self.is_buffered:
             raise BodyNotBufferedError('The body has not been buffered')
 
-    def _buffered_bytes(self):
+    @property
+    def _buffered_size(self):
         self._check_buffered()
-        return self._body.read_at(0, -1)
+        return self._body.size
+
+    def _read_buffered_at(self, offset, size):
+        self._check_buffered()
+        return self._body.read_at(offset, size)
+
+    def _buffered_bytes(self):
+        return self._read_buffered_at(0, -1)
 
     def _prepare_acquisition(self, size):
         if size is not None and size < 0:
@@ -302,6 +339,63 @@ class BodyIO:
             raise BodyConsumedError('The body has been consumed')
 
 
+class UploadedFile:
+    """Client file metadata and a bounded view of a retained multipart body."""
+
+    def __init__(self, scope, start, size, filename, content_type, headers):
+        self.filename = filename
+        self.type = content_type
+        self.headers = headers
+        self._cursor = _UploadFile(scope, start, size)
+        scope.files.add(self._cursor)
+
+    @property
+    def size(self):
+        return self._cursor._size
+
+    @property
+    def file(self):
+        return self._cursor
+
+    @property
+    def value(self):
+        return self._cursor._read_at(0, self.size)
+
+    def peek(self, n):
+        n = index(n)
+        if n < 0:
+            raise ValueError('Peek size must not be negative')
+        return self._cursor._read_at(0, n)
+
+    @property
+    def stream(self):
+        self._cursor._scope.check_open()
+        return _UploadStream(self._cursor)
+
+    def materialize(self, destination=None):
+        scope = self._cursor._scope
+        scope.check_open()
+        if destination is None:
+            output = NamedTemporaryFile(delete=False)
+            path = Path(output.name)
+        else:
+            path = Path(destination)
+            output = _open_explicit_materialization(path)
+        try:
+            with output:
+                if destination is None:
+                    cleanup_path = path.resolve()
+                for chunk in self.stream:
+                    output.write(chunk)
+            if destination is None:
+                scope.record_materialization(cleanup_path)
+        except BaseException:
+            with suppress(OSError):
+                path.unlink()
+            raise
+        return path
+
+
 class BodyConsumedError(RuntimeError):
     """The complete body is no longer available."""
 
@@ -325,11 +419,18 @@ class _Body:
         self.phase = 'live' if source is not None else 'consumed' if data is None else 'buffered'
         self.size = 0 if data is None else len(data)
         self.handles = WeakSet()
+        # Cleanup must still find scopes whose body handles were dropped or collected.
+        self.uploads = set()
         self.reader = None
         self.acquiring = False
         self.spool = None
         self.disk_backed = False
         self.pending = None
+
+    @property
+    def has_views(self):
+        # A managed path needs request cleanup, not the retained body bytes.
+        return bool(self.handles) or any(scope.files for scope in self.uploads)
 
     def reserve(self, reader):
         if self.phase != 'live':
@@ -549,6 +650,139 @@ class _BodyFile(RawIOBase):
             with suppress(Exception):
                 body.dispose_sync()
             raise
+
+
+class _UploadScope:
+    def __init__(self, body):
+        self.body = body
+        self.files = WeakSet()
+        self.paths = {}
+
+    def record_materialization(self, path):
+        record = Lock()
+        with _MANAGED_PATH_LOCK:
+            self.check_open()
+            self.paths[path] = record
+            _MANAGED_PATH_OWNERS[path] = record
+
+    def check_open(self):
+        if self.body is None:
+            raise ValueError('I/O operation on closed upload')
+
+    def close(self):
+        # Stop new publications before handing existing paths to filesystem cleanup.
+        with _MANAGED_PATH_LOCK:
+            self.body = None
+            paths, self.paths = self.paths, {}
+        with ExitStack() as cleanup:
+            for path, record in paths.items():
+                cleanup.callback(self._release_materialization, path, record)
+            for cursor in self.files:
+                cursor.close()
+
+    @staticmethod
+    def _release_materialization(path, record):
+        with record:
+            with _MANAGED_PATH_LOCK:
+                if _MANAGED_PATH_OWNERS.get(path) is not record:
+                    return
+            try:
+                path.unlink(missing_ok=True)
+            finally:
+                _forget_managed_path(path, record)
+
+
+def _open_explicit_materialization(path):
+    key = path.parent.resolve() / path.name
+    while True:
+        with _MANAGED_PATH_LOCK:
+            record = _MANAGED_PATH_OWNERS.get(key)
+        if record is None:
+            return path.open('xb')
+        with record:
+            with _MANAGED_PATH_LOCK:
+                if _MANAGED_PATH_OWNERS.get(key) is not record:
+                    continue
+            output = path.open('xb')
+            # Exclusive creation proves the old managed file is gone, even if the write later fails.
+            _forget_managed_path(key, record)
+            return output
+
+
+def _forget_managed_path(path, record):
+    with _MANAGED_PATH_LOCK:
+        if _MANAGED_PATH_OWNERS.get(path) is record:
+            del _MANAGED_PATH_OWNERS[path]
+
+
+class _UploadFile(RawIOBase):
+    def __init__(self, scope, start, size):
+        self._scope = scope
+        self._start = start
+        self._size = size
+        self._offset = 0
+
+    def readable(self):
+        return not self.closed
+
+    def seekable(self):
+        return not self.closed
+
+    def tell(self):
+        if self.closed:
+            raise ValueError('I/O operation on closed file')
+        return self._offset
+
+    def seek(self, offset, whence=SEEK_SET):
+        position = self.tell()
+        offset = index(offset)
+        if whence == SEEK_CUR:
+            offset += position
+        elif whence == SEEK_END:
+            offset += self._size
+        elif whence != SEEK_SET:
+            raise ValueError('Invalid whence')
+        if offset < 0:
+            raise ValueError('Negative seek position')
+        self._offset = offset
+        return offset
+
+    def read(self, size=-1):
+        return self._read(size)
+
+    def write(self, data):
+        raise UnsupportedOperation('The upload is read-only')
+
+    def readline(self, size=-1):
+        return self._read(size, line=True)
+
+    def readinto(self, buffer):
+        chunk = self.read(len(buffer))
+        buffer[:len(chunk)] = chunk
+        return len(chunk)
+
+    def _read(self, size, *, line=False):
+        offset = self.tell()
+        size = -1 if size is None else index(size)
+        chunk = self._read_at(offset, size, line=line)
+        self._offset += len(chunk)
+        return chunk
+
+    def _read_at(self, offset, size, *, line=False):
+        self._scope.check_open()
+        remaining = max(0, self._size - offset)
+        size = remaining if size < 0 else min(remaining, size)
+        return self._scope.body.read_at(self._start + offset, size, line=line)
+
+
+class _UploadStream:
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def __iter__(self):
+        self._cursor._scope.check_open()
+        for offset in range(0, self._cursor._size, _CHUNK_SIZE):
+            yield self._cursor._read_at(offset, _CHUNK_SIZE)
 
 
 class _WSGIInput:
