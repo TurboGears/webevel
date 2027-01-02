@@ -683,10 +683,54 @@ def test_wsgi_response_producer_keeps_upload_alive_until_close(limit):
     _assert_upload_released(path, cursor)
 
 
-@pytest.mark.parametrize("ending", ["complete", "cancel"])
+def test_wsgi_response_producer_keeps_upload_alive_on_start_failure():
+    primary = OSError("start failed")
+    activity = []
+    starts = []
+
+    def start_response(status, headers, exc_info=None):
+        starts.append(status)
+        raise primary
+
+    wire = wsgi_environ(method="POST", body=BODY, headers=_headers(BODY))
+    with wire["wsgi.input"] as source:
+        req = Request.from_wsgi(wire)
+        try:
+            req.read_params()
+            upload = req.POST["a"]
+            cursor = upload.file
+            path = upload.materialize()
+
+            class Producer:
+                def __iter__(self):
+                    return iter(lambda: cursor.read(4), b"")
+
+                def close(self):
+                    assert upload.peek(2) == FIRST[:2]
+                    assert path.read_bytes() == FIRST
+                    activity.append("producer-closed")
+                    raise RuntimeError("producer cleanup failed")
+
+            response = Response()
+            response.body_io.stream = Producer()
+            with pytest.raises(OSError) as caught:
+                with closing(response(wire, start_response)) as iterable:
+                    list(iterable)
+            assert caught.value is primary
+        finally:
+            req.close()
+            activity.append("request-closed")
+        assert not source.closed
+    assert starts == ["200 OK"]
+    assert activity == ["producer-closed", "request-closed"]
+    _assert_upload_released(path, cursor)
+
+
+@pytest.mark.parametrize("ending", ["complete", "cancel", "send-failure"])
 @http_test
 async def test_asgi_response_producer_keeps_upload_alive_until_finalization(ending):
     first_payload, resume = asyncio.Event(), asyncio.Event()
+    primary = OSError("send failed")
     scope = asgi_http_scope(method="POST", headers=_headers(BODY))
     receive = asgi_receive([BODY])
     managed, sent, activity = [], [], []
@@ -699,6 +743,8 @@ async def test_asgi_response_producer_keeps_upload_alive_until_finalization(endi
             assert message.get("more_body") is True
             first_payload.set()
             await resume.wait()
+            if ending == "send-failure":
+                raise primary
 
     async def app(scope, receive, send):
         req = construct_asgi_request(scope, receive, send)
@@ -751,11 +797,17 @@ async def test_asgi_response_producer_keeps_upload_alive_until_finalization(endi
             with pytest.raises(asyncio.CancelledError):
                 await task
             assert sent == [start, *interim]  # The blocked payload and terminal success were not sent.
+        elif ending == "send-failure":
+            resume.set()
+            with pytest.raises(OSError) as caught:
+                await task
+            assert caught.value is primary
+            assert sent == [start, *interim]
         else:
             resume.set()
             assert logical_response("asgi", await task)[2] == FIRST
         assert activity[-2:] == ["producer-closed", "request-closed"]
-        if ending == "cancel":
+        if ending != "complete":
             assert activity[:-2] == checkpoint
         else:
             assert b"".join(activity[:-2]) == FIRST

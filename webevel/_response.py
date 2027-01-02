@@ -3,6 +3,7 @@
 import json
 import re
 from base64 import b64encode
+from contextlib import aclosing, asynccontextmanager, suppress
 from email.message import Message
 from hashlib import md5
 
@@ -10,7 +11,7 @@ from ._body import BodyIO
 from ._collections import _Headers
 from ._cookies import _cookie_field
 from ._header_values import (
-    _cache_control_property, _date_header, _header_property, _parse_content_range,
+    _TOKEN, _cache_control_property, _date_header, _header_property, _parse_content_range,
     _parse_etag, _serialize_content_range, _serialize_etag, _set_header,
 )
 
@@ -234,13 +235,63 @@ class Response:
             self._inferred_media_field = None
 
     def __call__(self, environ, start_response):
-        raise NotImplementedError
+        length, stream = self.body_io._wsgi_stream()
+        try:
+            suppressed, headers = self._wire_headers(environ.get('REQUEST_METHOD'), self.status_code, length)
+            status = self.status
+            status.encode('latin-1')
+            for _, value in headers:
+                value.encode('latin-1')
+            start_response(status, headers)
+        except BaseException:
+            with suppress(BaseException):
+                stream.close()
+            raise
+        if suppressed:
+            stream.close()
+            return ()
+        return stream
 
     async def asgi(self, scope, receive, send):
-        raise NotImplementedError
+        async with self.body_io._asgi_stream() as (length, stream):
+            status = self.status_code
+            suppressed, headers = self._wire_headers(scope.get('method'), status, length)
+            await send({'type': 'http.response.start', 'status': status, 'headers': [
+                (name.lower().encode('ascii'), value.encode('latin-1')) for name, value in headers
+            ]})
+            if not suppressed:
+                async for chunk in stream:
+                    await send({'type': 'http.response.body', 'body': chunk, 'more_body': True})
+            await send({'type': 'http.response.body', 'body': b'', 'more_body': False})
 
     def _default_body(self):
         return b''
+
+    def _wire_headers(self, method, status, known_length):
+        if status < 200 or status == 204 or (method == 'CONNECT' and status < 300):
+            suppressed, length = True, None
+        elif status == 205:
+            suppressed, length = True, '0'
+        elif status == 304:
+            suppressed, length = True, None
+        else:
+            suppressed = method == 'HEAD'
+            length = _OMITTED if known_length is None else str(known_length)
+
+        # Project wire-only length changes without rewriting the ordered header view.
+        fields = []
+        for name, value in self.headerlist:
+            if (not isinstance(name, str) or not re.fullmatch(_TOKEN, name)
+                    or not isinstance(value, str) or any(c in value for c in '\r\n\0')):
+                raise ValueError(f'Invalid HTTP header: {name!r}')
+            if name.lower() == 'content-length' and length is not _OMITTED:
+                if length is None:
+                    continue
+                value, length = length, None
+            fields.append((name, value))
+        if isinstance(length, str):
+            fields.append(('Content-Length', length))
+        return suppressed, fields
 
 
 class _ResponseBodyIO(BodyIO):
@@ -259,6 +310,37 @@ class _ResponseBodyIO(BodyIO):
             self._replace_producer(value, self._encode)
             _set_header(self._headers, 'Content-Length', None)
 
+    def _wsgi_stream(self):
+        body = self._prepare_emission(is_async=False)
+        if body.reader is None:
+            return body.size, self._replay(body)
+        return None, _WSGIResponseIterator(self, body)
+
+    @asynccontextmanager
+    async def _asgi_stream(self):
+        body = self._prepare_emission(is_async=True)
+        reader = body.reader
+        try:
+            async with aclosing(self._stream_async(body, reader=reader)) as stream:
+                yield body.size if reader is None else None, stream
+        except BaseException:
+            if reader is not None:
+                with suppress(BaseException):
+                    await body.dispose_async()
+            raise
+        else:
+            if reader is not None:
+                await body.dispose_async()
+
+    def _prepare_emission(self, *, is_async):
+        self._check_available()
+        body = self._body
+        if not self.is_buffered:
+            if self.is_async != is_async:
+                raise TypeError('WSGI requires a synchronous producer; ASGI requires an asynchronous producer')
+            body.reserve(object())
+        return body
+
     def _encode(self, chunk):
         return _encode_body(chunk, _charset_param(self._headers.get('Content-Type')))
 
@@ -272,6 +354,33 @@ class _ResponseBodyIO(BodyIO):
         if len(existing) == 1 and existing[0] and (existing[0].lstrip('0') or '0') == length:
             return
         _set_header(self._headers, 'Content-Length', length)
+
+
+class _WSGIResponseIterator:
+    def __init__(self, io, body):
+        self._body = body
+        self._chunks = io._stream_sync(body, reader=body.reader)
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        try:
+            return next(self._chunks)
+        except StopIteration:
+            self.close()
+            raise
+        except BaseException:
+            with suppress(BaseException):
+                self.close()
+            raise
+
+    def close(self):
+        # The producer, unlike the chunk generator, needs closing even before iteration.
+        if self._body is not None:
+            body, self._body = self._body, None
+            self._chunks.close()
+            body.dispose_sync()
 
 
 def _encode_body(value, charset):
