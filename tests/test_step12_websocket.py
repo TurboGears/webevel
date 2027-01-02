@@ -414,6 +414,35 @@ async def test_fallback_denial_closes_unused_producer():
 
 
 @http_test
+async def test_denial_start_send_error_propagates_and_closes_producer():
+    from webevel import Response
+
+    activity, attempts = [], []
+    error = OSError("denial start send failed")
+
+    async def send(message):
+        attempts.append(message)
+        if message["type"] == "websocket.http.response.start":
+            activity.append("fault")
+            raise error
+
+    async def case(_, socket, received, sent):
+        response = Response(status=401, content_type=None)
+        response.body_io.stream = _DenialProducer(activity)
+        with pytest.raises(OSError) as caught:
+            await socket.reject(response)
+        assert caught.value is error
+        assert received == [_CONNECT]
+        # Allow lookahead before the start fails, but only cleanup afterward.
+        assert activity == ["pull"] * activity.count("pull") + ["fault", "close"]
+        assert len(attempts) == 1
+        assert _assert_denial(attempts, 401, complete=False) == b""
+        assert sent == []
+
+    await asyncio.wait_for(_drive(case, scope=_scope(extensions=_DENIAL_EXTENSION), send=send), 5)
+
+
+@http_test
 async def test_denial_send_error_propagates_and_closes_producer():
     from webevel import Response
 

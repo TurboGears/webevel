@@ -1,6 +1,6 @@
 # Step 12 run results
 
-The starting revision [`7a3ad344`](https://github.com/TurboGears/webevel/tree/7a3ad344) collected **1,214** nodes: **20 passed, 1,194 failed** against the stubs; **442 adapted reference cases passed**. Step 12 adds **83** nodes and preserves all baseline collection and failure IDs. The [coverage index](coverage.md#step-12-websocket-handshakes-and-sessions) maps all nine socket requirements and both state tables to exact nodes. The [source map](step12-provenance.md) records the shared assertions, divergences and exclusions.
+The starting revision [`7a3ad344`](https://github.com/TurboGears/webevel/tree/7a3ad344) collected **1,214** nodes: **20 passed, 1,194 failed** against the stubs; **442 adapted reference cases passed**. Step 12 adds **84** nodes and preserves all baseline collection and failure IDs. The [coverage index](coverage.md#step-12-websocket-handshakes-and-sessions) maps all nine socket requirements and both state tables to exact nodes. The [source map](step12-provenance.md) records the shared assertions, divergences and exclusions.
 
 ## Reproduction
 
@@ -23,21 +23,25 @@ focus=tests/test_step12_websocket.py
 
 | Run | Result | Exit |
 | --- | --- | ---: |
-| Focused target collection | **83 collected**, all ordinary runnable nodes. | 0 |
-| Focused target | **83 failed** at public stubs or missing exports. | 1 |
+| Focused target collection | **84 collected**, all ordinary runnable nodes. | 0 |
+| Focused target | **84 failed** at public stubs or missing exports. | 1 |
 | Independent HTTP harness | **20 passed**. | 0 |
-| Full target collection | **1,297 collected**. An exact node-ID comparison retained all 1,214 existing nodes; the only additions are the 83 focused nodes. | 0 |
-| Full target | **20 passed, 1,277 failed**. An exact failure-ID comparison retained all 1,194 baseline failures; the only additions are the 83 focused failures. No collection/fixture errors, skips or xfails. | 1 |
-| Focused target shared subset | **16 failed, 67 deselected**. | 1 |
-| Full target shared subset | **458 failed, 839 deselected**. | 1 |
-| Focused adapted Starlette | **16 passed, 67 deselected**. | 0 |
-| Combined adapted references | **458 passed, 839 deselected**, 54 inherited WebOb deprecation warnings. | 0 |
+| Full target collection | **1,298 collected**. All 1,214 starting IDs are retained; the only additions are the 84 focused nodes. | 0 |
+| Full target | **20 passed, 1,278 failed**. All 1,194 starting failure IDs are retained; the only additions are the 84 focused failures. No collection/fixture errors, skips or xfails. | 1 |
+| Focused target shared subset | **16 failed, 68 deselected**. | 1 |
+| Full target shared subset | **458 failed, 840 deselected**. | 1 |
+| Focused adapted Starlette | **16 passed, 68 deselected**. | 0 |
+| Combined adapted references | **458 passed, 840 deselected**, 54 inherited WebOb deprecation warnings. | 0 |
+
+### Denial start send failure
+
+`tests/test_step12_websocket.py::test_denial_start_send_error_propagates_and_closes_producer` was the only added collection and failure ID in this rerun. The existing denial body send failure keeps its ID. The new target case stops at the synchronous `Request.from_asgi()` guard, before it can check error identity, producer cleanup and the single unacknowledged start attempt.
 
 ### Terminal denial state rerun
 
 All six negotiation-denial variants (fallback and extension) and the interrupted-denial cases after an acknowledged start now check that each illegal `reject()`, `accept()` and `close()` raises `RuntimeError` without changing flags, subprotocol, close data or raw I/O histories. Early peer disconnect still checks that no subprotocol was negotiated; the shared disconnect assertion checks flags and close data. An isolated assertion probe found that the old check missed all 18 state mutations (six fields across three operations); the revised check caught all 24 state or I/O mutations at the offending operation. The target still stops at the public stubs before these lifecycle checks.
 
-The rerun reproduced the table and original smoke results. All 1,297 collection IDs and 1,277 failure IDs were unchanged, including all 1,214 baseline collection IDs and 1,194 baseline failure IDs. All 83 Step 12 coverage IDs resolve to collected nodes.
+That rerun reproduced the original smoke results and retained all 1,297 collection IDs and 1,277 failure IDs, including all 1,214 baseline collection IDs and 1,194 baseline failure IDs. All 83 Step 12 coverage IDs at that point resolved to collected nodes.
 
 ### Earlier assertion revisions
 
@@ -70,7 +74,7 @@ The terminal denial revision reuses the fallback check for all three interruptio
 
 ### Optional denial headers and negotiated accepts
 
-Both successful negotiation cases require webevel to omit the `headers` key at ASGI 2.0. The Starlette sides of the shared negotiation and JSON round-trip cases use ASGI 2.1 because Starlette always sends the accept `headers` key. A temporary version-checking send probe rejected those two accepts at 2.0 before the scope change; all 16 focused references passed with the probe afterward. Focused and combined reference totals and exact target collection and failure IDs were unchanged. A direct wire-assertion probe reproduced the denial helper's rejection of a headerless start before the fix. It now accepts omitted, empty or valid lowercase byte pairs and still rejects malformed pairs and unexpected start keys. The revised target lifecycle assertions remain blocked by the synchronous factory stub. Focused and full reruns reproduced the table totals; the exact comparison against `7a3ad344` retained every baseline collection and failure ID.
+Both successful negotiation cases require webevel to omit the `headers` key at ASGI 2.0. The Starlette sides of the shared negotiation and JSON round-trip cases use ASGI 2.1 because Starlette always sends the accept `headers` key. A temporary version-checking send probe rejected those two accepts at 2.0 before the scope change; all 16 focused references passed with the probe afterward. Focused and combined reference totals and exact target collection and failure IDs were unchanged. A direct wire-assertion probe reproduced the denial helper's rejection of a headerless start before the fix. It now accepts omitted, empty or valid lowercase byte pairs and still rejects malformed pairs and unexpected start keys. The revised target lifecycle assertions remain blocked by the synchronous factory stub. Focused and full reruns retained the then-current totals; the exact comparison against `7a3ad344` retained every baseline collection and failure ID.
 
 ## First target blockers
 
@@ -81,12 +85,12 @@ The targeted tracebacks stop at these public API blockers, before the state, pay
 | Ordinary HTTP CONNECT has no socket | **2**: `Request.from_wsgi` raises `NotImplementedError` (1); `Request.from_asgi` returns a coroutine instead of a synchronous request (1). | 16 |
 | Pending metadata, method, parameters, body rejection, authority and state | **10**: coroutine factory guard (5); missing public `webevel.WebSocket` (5). | 22, reusing HTTP metadata from 16 |
 | Accept, filtering, negotiation, early disconnect | **17**: coroutine factory guard (15); missing `webevel.exc.WebSocketDisconnect` in the early cases (2). | 22 |
-| Materialized/streamed HTTP denial, fallback, exception passage and producer lifetime | **8**: coroutine factory guard (8). No target denial or cleanup event was reached. | 22, reusing HTTP response/producer work from 15/21 |
+| Materialized/streamed HTTP denial, fallback, exception passage and producer lifetime | **9**: coroutine factory guard (9). No target denial or cleanup event was reached. | 22, reusing HTTP response/producer work from 15/21 |
 | Established message values (including same-session text and bytes), iteration, valid/binary/malformed JSON, unsupported sends | **8**: coroutine factory guard (8). | 23, handshake prerequisite in 22 |
 | Detected/retained disconnects, synthetic codes, unrelated failure propagation | **6**: coroutine factory guard (4); missing `webevel.exc.WebSocketDisconnect` (2). | 23 |
 | Local close, validation (codes/UTF-8), reason version, close exceptions | **27**: coroutine factory guard (26); missing `webevel.exc.WebSocketException` (1). The named subclass imports are not yet reached in the last case. | 23 |
 | Invalid pending/open/rejected/local-closed operations | **5**: coroutine factory guard (5). | 22/23 |
-| **Total** | **83**: 72 coroutine mismatches, 10 missing-export failures, 1 WSGI stub. | |
+| **Total** | **84**: 73 coroutine mismatches, 10 missing-export failures, 1 WSGI stub. | |
 
 The 1,194 inherited failure IDs are unchanged; see the [step 11 report](step11-results.md#first-target-blockers) and its predecessor reports. The independent freeze and TG rollout stay with their existing owners.
 
