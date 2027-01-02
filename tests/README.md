@@ -41,17 +41,17 @@ python3.10 -m venv "$local_env"
 "$local_env/bin/python" -m pytest -q tests -k test_shared_
 ```
 
-The import from outside the checkout checks the installed package; the test commands run the acceptance suite from the checkout. `conftest.py` provides the `proto` fixture and in-process WSGI/ASGI helpers. Pytest ignores `tests/reference/`. At the step 06 starting revision, all 134 cases collect; the run is red because of product stubs and legacy test or harness calls. Step 08 reconciled those nodes; the [original ledger](coverage.md#original-node-reconciliation) retains their exact IDs. The [step 09 results](step09-results.md), [step 10 results](step10-results.md), and [step 11 results](step11-results.md) record the successive collection, harness and target runs.
+The import from outside the checkout checks the installed package; the test commands run the acceptance suite from the checkout. `conftest.py` provides the `proto` fixture and in-process WSGI/ASGI helpers. Pytest ignores `tests/reference/`. At the step 06 starting revision, all 134 cases collect; the run is red because of product stubs and legacy test or harness calls. Step 08 reconciled those nodes; the [original ledger](coverage.md#original-node-reconciliation) retains their exact IDs. The [step 09 results](step09-results.md), [step 10 results](step10-results.md), [step 11 results](step11-results.md), and [step 12 results](step12-results.md) record the successive collection, harness and target runs.
 
 ### Upstream baselines (Python 3.12)
 
-Use a separate, clean environment. Python 3.12 meets Starlette's Python 3.11 minimum and still provides WebOb's `cgi` import, removed in Python 3.13. Install the two releases and the tools for the selected nodes: pytest, AnyIO (pytest plugin), Trio (second async backend), HTTPX2 (Starlette test client), and python-multipart (imported by Starlette's response test module).
+Use a separate, clean environment. Python 3.12 meets Starlette's Python 3.11 minimum and still provides WebOb's `cgi` import, removed in Python 3.13. Install the two releases and the tools for the selected nodes: pytest, AnyIO (pytest plugin), Trio (second async backend), HTTPX2 (Starlette test client), and python-multipart (imported by Starlette's response test module). The `httpx2[zstd]` extra matches Starlette's upstream development group and supplies the TestClient default used in the [original WebSocket header replay](step12-results.md#original-release-smoke-checks). It is only for the reference environment, not a webevel runtime dependency.
 
 ```sh
 refs=$(mktemp -d)
 python3.12 -m venv "$refs/env"
 "$refs/env/bin/python" -m pip install WebOb==1.8.11 Starlette==1.11.2 \
-    pytest==9.1.1 anyio==4.15.1 trio==0.34.0 httpx2==2.16.0 python-multipart==0.0.32
+    pytest==9.1.1 anyio==4.15.1 trio==0.34.0 'httpx2[zstd]==2.16.0' python-multipart==0.0.32
 "$refs/env/bin/python" -c 'from importlib.metadata import version; assert (version("WebOb"), version("Starlette")) == ("1.8.11", "1.11.2")'
 
 git clone --depth 1 --branch 1.8.11 https://github.com/Pylons/webob.git "$refs/webob"
@@ -87,7 +87,7 @@ Return to the webevel checkout and use the same pinned `refs` environment:
 "$refs/env/bin/python" -m pytest -q tests --upstream -k test_shared_
 ```
 
-`--upstream` switches the shared nodes to their named reference and rejects missing or mismatched WebOb and Starlette releases. Always pair it with `-k test_shared_` for the combined run: target-only assertions are not reference tests. Without `--upstream`, the shared nodes exercise webevel and do not import either reference. A `[wsgi]` or `[asgi]` parameter (including variants with a suffix) names a **target** adapter, not an additional transport supported by a reference. Intentional differences have direct webevel assertions and a requirement link, not a parity assertion. See the [step 09 metadata and header index](coverage.md#step-09-provenance) and the [step 10 body, upload and limit index](coverage.md#step-10-body-uploads-limits-and-incoming-disconnects) for the adapted selections and their provenance.
+`--upstream` switches the shared nodes to their named reference and rejects missing or mismatched WebOb and Starlette releases. Always pair it with `-k test_shared_` for the combined run: target-only assertions are not reference tests. Without `--upstream`, the shared nodes exercise webevel and do not import either reference. A `[wsgi]` or `[asgi]` parameter (including variants with a suffix) names a **target** adapter, not an additional transport supported by a reference. Intentional differences have direct webevel assertions and a requirement link, not a parity assertion. See the [step 09 metadata and header index](coverage.md#step-09-provenance) the [step 10 body, upload and limit index](coverage.md#step-10-body-uploads-limits-and-incoming-disconnects), and the [step 12 WebSocket index](coverage.md#step-12-websocket-handshakes-and-sessions) for adapted selections. For sockets, see also the [Starlette source and divergence map](step12-provenance.md).
 
 ## Applying the contract to the suite
 
